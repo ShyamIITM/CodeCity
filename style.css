@@ -290,3 +290,12 @@ code.snip { display: block; margin-top: 4px; padding: 5px 8px; background: var(-
 .pr-factors .ev a { color: var(--link); }
 .pr-factors code.snip { display: block; margin-top: 3px; }
 h3 small.hint { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 4px; }
+/* parsed functions */
+.fnlist { list-style: none; padding: 0; margin: 6px 0 0; font-size: 12.5px; }
+.fnlist li { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 6px 0; border-bottom: 1px solid #1b222b; cursor: pointer; }
+.fnlist li:hover .fn { text-decoration: underline; }
+.fnlist .fn { color: var(--link); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+.fnlist .cx { font-weight: 700; font-variant-numeric: tabular-nums; }
+.fnlist small { grid-column: 1 / -1; color: var(--dim); }
+#mStats .outline { max-height: 210px; overflow: auto; }
+#mStats .outline .fnlist li { padding: 4px 0; }

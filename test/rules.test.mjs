@@ -1,6 +1,6 @@
 // Run: node test/rules.test.mjs
 // Every rule gets at least one file that MUST trigger it (with the exact line) and one that must NOT.
-import { scanFile, scanRepo, parseManifests, RULES, mask } from '../scan.js';
+import { scanFile, scanRepo, parseManifests, RULES, mask, codePatternRule, astFindings } from '../scan.js';
 
 let pass = 0, fail = 0;
 const has = (path, text, rule, line) => {
@@ -154,5 +154,10 @@ for (const r of RULES) report(r.title && r.why && r.fix && r.cwe, `rule ${r.id} 
 const clean = `import express from 'express';\nconst app = express();\napp.get('/health', (req, res) => res.json({ ok: true }));\nexport default app;\n`;
 report(!scanFile({ path: 'src/server.js', text: clean }).some((f) => f.sev === 'high' || f.sev === 'medium'), 'clean file has no medium/high findings', scanFile({ path: 'src/server.js', text: clean }));
 
+// parser-assisted checks
+report(codePatternRule('eval') && codePatternRule('sql-injection'), 'code patterns can be dropped inside comments', []);
+report(!codePatternRule('todo-marker') && !codePatternRule('secret-aws-key') && !codePatternRule('merge-conflict'), 'TODOs, secrets and conflict markers count even in comments', []);
+{ const fx = astFindings('a.js', { functions: [{ name: 'big', line: 2, endLine: 140, complexity: 31, nesting: 6, params: 3 }, { name: 'ok', line: 150, endLine: 160, complexity: 3, nesting: 1, params: 1 }] }, 'x\nfunction big(a,b,c) {\n');
+  report(fx.length === 3 && fx.every((f) => f.line === 2) && fx.find((f) => f.rule === 'complex-function').sev === 'medium' && fx[0].snippet === 'function big(a,b,c) {', 'AST findings: exact function, complexity, nesting, length', fx); }
 console.log(`\n${pass} passed, ${fail} failed, ${RULES.length} rules`);
 process.exit(fail ? 1 : 0);

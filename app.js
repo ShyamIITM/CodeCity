@@ -3,7 +3,7 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { predictRisk, isFix, describe, auc } from './risk.js';
 import { linkMetrics } from './codestats.js';
 import { prRisk, addedLines } from './prrisk.js';
-import { scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf } from './scan.js';
+import { astFindings, codePatternRule, scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf } from './scan.js';
 import { advice, onboarding, people, knowledgeLoss, changeImpact, analyseSource, resolveImport, reportMarkdown, GLOSSARY, isTest } from './insights.js';
 
 const $ = (id) => document.getElementById(id);
@@ -504,6 +504,7 @@ function select(i, fly) {
     </div>
     <div id="inspIssues">${inspectorIssuesHtml(f)}</div>
     <div class="sub"><h3>What this means for you</h3><ul class="adv">${adv}</ul></div>
+    ${state.scan?.ast?.get(f.path)?.functions.length ? `<div class="sub"><h3>Most complex functions <small class="hint">parsed by Tree-sitter</small></h3>${functionsHtml(f.path, state.scan.ast.get(f.path).functions, 4)}</div>` : ''}
     ${riskExplainHtml(f)}
     <div class="sub"><h3>Details</h3><table>
       <tr><td${g('Est. LOC')}>Size</td><td>${(f.size / 1024).toFixed(1)} KB · ~${f.loc} lines</td></tr>
@@ -514,6 +515,7 @@ function select(i, fly) {
     ${recent ? `<div class="sub"><h3>Recent commits</h3><ul class="lst">${recent}</ul></div>` : ''}`;
   linkFiles($('inspector'));
   $('bCode').onclick = () => openCode(f.path, f.issues?.list.slice().sort((a, b) => SEV[b.sev] - SEV[a.sev])[0]?.line);
+  $('inspector').querySelectorAll('[data-goto]').forEach((li) => (li.onclick = () => openCode(f.path, +li.dataset.goto)));
   refreshInspectorIssues();
   $('bBlast').onclick = () => runImpact([f.path], null, `Blast radius of ${name}`);
   $('bOwn').onclick = () => { showTab('people'); const top = f.top[0]?.[0]; if (top) focusAuthor(top); };
@@ -603,6 +605,18 @@ $('play').onclick = () => {
 // ---------------------------------------------------------------- evidence scan (proven issues)
 let PRETRAINED = null;
 const pretrainedReady = fetch('model.json').then((r) => (r.ok ? r.json() : null)).then((j) => (PRETRAINED = j && Array.isArray(j.w) ? j : null)).catch(() => null);
+let astWorker = null, astSeq = 0;
+const astCalls = new Map();
+/** Parse a file with Tree-sitter in a worker. Resolves to {lang, functions, calls, commentOnly} or null (unsupported language). */
+function astInWorker(path, text) {
+  if (!astWorker) {
+    astWorker = new Worker('ast.worker.js');
+    astWorker.onmessage = (e) => { const cb = astCalls.get(e.data.id); astCalls.delete(e.data.id); cb?.(e.data.result); };
+    astWorker.onerror = () => { for (const cb of astCalls.values()) cb(null); astCalls.clear(); };
+  }
+  const id = ++astSeq;
+  return new Promise((res) => { astCalls.set(id, res); astWorker.postMessage({ id, path, text }); setTimeout(() => { if (astCalls.delete(id)) res(null); }, 15000); });
+}
 let scanWorker = null, scanSeq = 0;
 const workerCalls = new Map();
 function scanInWorker(path, text) {
@@ -638,7 +652,7 @@ async function startScan() {
   const cands = data.files.map((f) => ({ f, p: scanPriority(f.path, f.size) })).filter((x) => x.p >= 0).sort((x, y) => y.p - x.p);
   const limit = data.private && !getToken() ? 0 : 2500;
   const todo = cands.slice(0, limit);
-  const sc = state.scan = { run, total: todo.length, done: false, scanned: 0, failed: 0, skipped: cands.length - todo.length, findings: [], metrics: new Map(), deps: { status: 'pending' } };
+  const sc = state.scan = { run, total: todo.length, done: false, scanned: 0, failed: 0, skipped: cands.length - todo.length, findings: [], metrics: new Map(), ast: new Map(), commentDropped: 0, deps: { status: 'pending' } };
   // path-only checks (keys, node_modules) for every file, plus repo-level checks
   for (const f of data.allPaths || data.files.map((x) => x.path)) {
     if (/(^|\/)(id_rsa|id_dsa|id_ecdsa|id_ed25519)$|\.(pem|key|p12|pfx|keystore|jks)$/i.test(f)) sc.findings.push({ rule: 'key-file-committed', sev: 'high', conf: 'certain', file: f, line: 0, snippet: '' });
@@ -654,15 +668,24 @@ async function startScan() {
       const text = await fetchText(f.path, f.size);
       if (run !== scanRun) return;
       if (/(^|\/)(package(-lock)?\.json|requirements[^/]*\.txt|go\.mod|pubspec\.lock|Gemfile\.lock|composer\.lock|Cargo\.lock|pom\.xml)$/.test(f.path)) manifests.push({ path: f.path, text });
-      const res = await scanInWorker(f.path, text);
+      const [res, ast] = await Promise.all([scanInWorker(f.path, text), astInWorker(f.path, text)]);
       if (res.metrics) sc.metrics.set(f.path, res.metrics);
-      const found = res.findings.filter((x) => x.rule !== 'key-file-committed' && x.rule !== 'deps-committed');
+      let found = res.findings.filter((x) => x.rule !== 'key-file-committed' && x.rule !== 'deps-committed');
+      if (ast) { // real parse: drop code-pattern matches that sit in comments; exact structure findings
+        sc.ast.set(f.path, { lang: ast.lang, functions: ast.functions, calls: ast.calls });
+        const cmt = new Set(ast.commentOnly);
+        const before = found.length;
+        found = found.filter((x) => !(cmt.has(x.line) && codePatternRule(x.rule)) && x.rule !== 'deep-nesting' && x.rule !== 'long-function');
+        sc.commentDropped += before - found.length - res.findings.filter((x) => x.rule === 'deep-nesting' || x.rule === 'long-function').length;
+        found.push(...astFindings(f.path, ast, text));
+      }
       sc.findings.push(...found);
     } catch { sc.failed++; }
     sc.scanned++;
     if (performance.now() - lastUi > 400) { lastUi = performance.now(); applyFindings(); updateScanUI(); }
   });
   if (run !== scanRun) return;
+  buildCallIndex(sc);
   recomputeRisk(sc);
   // dependency vulnerabilities (OSV.dev)
   const deps = parseManifests(manifests);
@@ -678,6 +701,24 @@ async function startScan() {
   status(`Scan complete: ${countBy(visibleFindings()).total} proven issue${countBy(visibleFindings()).total === 1 ? '' : 's'} in ${sc.scanned} files`, false, true);
 }
 let scanRun = 0;
+
+/** Name-based call graph across every parsed file: name -> {calls, files}. */
+function buildCallIndex(sc) {
+  const idx = new Map();
+  for (const [path, a] of sc.ast) for (const [name, n] of Object.entries(a.calls)) {
+    const e = idx.get(name) || { calls: 0, files: new Set() }; e.calls += n; e.files.add(path); idx.set(name, e);
+  }
+  sc.callIndex = idx;
+}
+const calledFrom = (name) => state.scan?.callIndex?.get(name) || null;
+function functionsHtml(path, fns, limit = 8) {
+  if (!fns?.length) return '';
+  const rows = [...fns].filter((f) => f.name !== '(anonymous)' || f.complexity > 5).sort((a, b) => b.complexity - a.complexity).slice(0, limit);
+  const col = (c) => (c >= 30 ? 'var(--red)' : c >= 15 ? 'var(--amber)' : c >= 8 ? 'var(--text)' : 'var(--dim)');
+  return `<ul class="fnlist">${rows.map((f) => { const cf = calledFrom(f.name);
+    return `<li data-goto="${f.line}"><span class="fn">${esc(f.name)}</span><span class="cx" style="color:${col(f.complexity)}" title="Cyclomatic complexity: independent paths through the function">${f.complexity}</span>
+      <small>lines ${f.line}–${f.endLine} · ${f.params} param${f.params === 1 ? '' : 's'} · nesting ${f.nesting}${cf ? ` · called ${cf.calls}× in ${cf.files.size} file${cf.files.size === 1 ? '' : 's'} (by name)` : ''}</small></li>`; }).join('')}</ul>`;
+}
 
 /** Re-score bug risk once the code has been read: adds code signals (size in LOC, complexity, fan-in, tests…). */
 function recomputeRisk(sc) {
@@ -751,7 +792,7 @@ function showIssues() {
     <div class="tiles four">
       ${['high', 'medium', 'low', 'info'].map((k) => `<button class="tile sevtile ${k} ${issueFilter.sev.has(k) ? 'on' : ''}" data-sev="${k}"><div class="v">${c[k]}</div><div class="k">${SEV_LABEL[k]}</div></button>`).join('')}
     </div>
-    ${sc.done ? `<p class="hint">Scanned ${sc.scanned} file${sc.scanned === 1 ? '' : 's'}${sc.failed ? ` (${sc.failed} could not be read)` : ''}${sc.skipped ? ` · ${sc.skipped} skipped (binary/vendored or over limit)` : ''}. Every item below shows the exact line and the public rule (CWE) it breaks.</p>`
+    ${sc.done ? `<p class="hint">Scanned ${sc.scanned} file${sc.scanned === 1 ? '' : 's'}${sc.failed ? ` (${sc.failed} could not be read)` : ''}${sc.skipped ? ` · ${sc.skipped} skipped (binary/vendored or over limit)` : ''}. Every item below shows the exact line and the public rule (CWE) it breaks.${sc.ast?.size ? ` ${sc.ast.size} files were fully parsed with Tree-sitter${sc.commentDropped ? `; ${sc.commentDropped} pattern match${sc.commentDropped === 1 ? ' was' : 'es were'} dropped because the parser confirmed ${sc.commentDropped === 1 ? 'it was' : 'they were'} inside comments` : ''}.` : ''}</p>`
       : sc.total ? `<div class="prog"><i style="width:${pct}%"></i></div><p class="hint">Scanning ${sc.scanned} / ${sc.total} files…</p>` : `<p class="hint">${state.data.private && !getToken() ? 'Add a token to scan this private repo.' : 'Nothing to scan.'}</p>`}
     <p class="hint">${depLine}</p>
     <div class="filters">
@@ -1096,13 +1137,23 @@ async function openCode(path, gotoLine) {
   if (/\u0000/.test(text.slice(0, 2000))) { $('mStats').textContent = 'Binary file — no preview.'; return; }
   const s = analyseSource(path, text);
   const resolved = s.imports.map((i) => [i, resolveImport(i, path, state.analysis.byPath)]);
+  let ast = state.scan?.ast?.get(path);
+  if (!ast) { const r = await astInWorker(path, text); if (r) ast = { lang: r.lang, functions: r.functions, calls: r.calls }; }
   const cx = s.perFunc > 10 ? '#ff7b72' : s.perFunc > 5 ? '#e3b341' : '#3fb950';
   $('mStats').innerHTML = `<span>${s.lines} lines (${s.codeLines} code, ${s.comment} comment, ${s.blank} blank)</span>
-    <span${g('Cyclomatic complexity')}>~${s.funcs} functions · complexity ${s.complexity} · <b style="color:${cx}">${s.perFunc.toFixed(1)} per function</b></span>
+    ${ast?.functions.length ? (() => { const mx = ast.functions.reduce((m2, x) => (x.complexity > m2.complexity ? x : m2)); const c2 = mx.complexity >= 30 ? '#ff7b72' : mx.complexity >= 15 ? '#e3b341' : '#3fb950';
+      return `<span${g('Cyclomatic complexity')}>${ast.functions.length} function${ast.functions.length === 1 ? '' : 's'} · most complex: <b style="color:${c2}">${esc(mx.name)} (${mx.complexity})</b></span>`; })()
+      : `<span${g('Cyclomatic complexity')}>~${s.funcs} functions · complexity ${s.complexity} · <b style="color:${cx}">${s.perFunc.toFixed(1)} per function</b></span>`}
     <span>comment ratio ${(s.commentRatio * 100).toFixed(0)}%</span><span>${s.todos.length} TODO/FIXME</span>
     <span>${f.issues ? `<b style="color:${ISSUE_COL[f.issues.max || 'none']}">${f.issues.list.length} proven issue${f.issues.list.length === 1 ? '' : 's'}</b>` : ''}</span>
     ${resolved.length ? `<div class="imp">Imports: ${resolved.map(([i, p]) => p ? `<span data-p="${esc(p)}">${esc(i)}</span>` : `<em>${esc(i)}</em>`).join('')}</div>` : ''}
     ${s.todos.length ? `<div class="imp">TODOs: ${s.todos.slice(0, 6).map((t) => `<em>L${t.line} ${t.tag}: ${esc(t.text)}</em>`).join('')}</div>` : ''}`;
+  if (ast?.functions.length) {
+    const div = document.createElement('div'); div.className = 'imp outline';
+    div.innerHTML = `<b>Functions (parsed by Tree-sitter, ${ast.functions.length}) — most complex first:</b>${functionsHtml(path, ast.functions, 12)}`;
+    $('mStats').appendChild(div);
+    div.querySelectorAll('[data-goto]').forEach((li) => (li.onclick = () => { const ln = $('L' + li.dataset.goto); document.querySelectorAll('#mCode .goto').forEach((x) => x.classList.remove('goto')); if (ln) { ln.classList.add('goto'); ln.scrollIntoView({ block: 'center' }); } }));
+  }
   const todoLines = new Set(s.todos.map((t) => t.line));
   const byLine = new Map(); for (const x of f.issues?.list || []) if (x.line) { const a2 = byLine.get(x.line) || []; a2.push(x); byLine.set(x.line, a2); }
   $('mCode').innerHTML = text.split('\n').slice(0, 5000).map((l, i) => {

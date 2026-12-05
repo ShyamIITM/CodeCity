@@ -296,6 +296,31 @@ RULES.push(
     fix: 'Split it into smaller functions with descriptive names.' },
 );
 RULE_BY_ID['deep-nesting'] = RULES.at(-2); RULE_BY_ID['long-function'] = RULES.at(-1);
+RULES.push({ id: 'complex-function', sev: 'low', langs: 'code', kind: 'ast', cwe: 1121, title: 'Function with very high complexity',
+  why: 'Cyclomatic complexity counts the independent paths through a function (each if, loop, case, catch, && or ||). Above ~15, functions are hard to test fully, and studies link them to more bugs.',
+  fix: 'Split it into smaller functions, return early instead of nesting, or replace long if/else chains with a lookup table.' });
+RULE_BY_ID['complex-function'] = RULES.at(-1);
+
+/**
+ * Structural findings from a real parse (Tree-sitter): exact function names and ranges.
+ * Replaces the text-based deep-nesting / long-function guesses for files the parser understands.
+ */
+export function astFindings(path, ast, text) {
+  const lines = text.split('\n'), out = [], snip = (n) => (lines[n - 1] || '').trim().slice(0, 160);
+  for (const fn of ast.functions) {
+    const len = fn.endLine - fn.line + 1, name = fn.name === '(anonymous)' ? 'an anonymous function' : `${fn.name}()`;
+    if (fn.complexity >= 15) out.push({ rule: 'complex-function', sev: fn.complexity >= 30 ? 'medium' : 'low', conf: 'certain', file: path, line: fn.line, snippet: snip(fn.line),
+      detail: `${name} has complexity ${fn.complexity} (${fn.complexity} paths to test), lines ${fn.line}–${fn.endLine}` });
+    if (fn.nesting >= 5) out.push({ rule: 'deep-nesting', sev: 'low', conf: 'certain', file: path, line: fn.line, snippet: snip(fn.line),
+      detail: `${name} nests control flow ${fn.nesting} levels deep` });
+    if (len >= 100) out.push({ rule: 'long-function', sev: 'low', conf: 'certain', file: path, line: fn.line, snippet: snip(fn.line),
+      detail: `${name} is ${len} lines long (lines ${fn.line}–${fn.endLine})` });
+  }
+  return out;
+}
+/** Rules whose matches inside comments are not real problems (code patterns). Secrets, TODOs and conflict markers count anywhere. */
+const COMMENT_OK = new Set(['todo-marker']); // these are meant to be found in comments
+export const codePatternRule = (id) => { const r = RULE_BY_ID[id]; return !!r && r.kind === 'line' && r.langs !== '*' && !COMMENT_OK.has(id); };
 
 // ------------------------------------------------------------------ scan one file
 /** @param f {{path:string, text:string}} @returns findings */
@@ -315,7 +340,7 @@ export function scanFile(file) {
   if (f.lines.length > 20000) return out;
   const minified = f.lines.some((l) => l.length > 2000);
   for (const r of RULES) {
-    if (r.kind === 'path' || r.kind === 'struct' || !applies(r, f.lang)) continue;
+    if (r.kind === 'path' || r.kind === 'struct' || r.kind === 'ast' || !applies(r, f.lang)) continue;
     if (minified && r.id !== 'secret-aws-key' && r.kind !== 'file') continue;
     if (r.kind === 'line') {
       let hits = 0;
