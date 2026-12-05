@@ -20,6 +20,7 @@ jobs:
         with: { node-version: 20 }
       - run: node test/rules.test.mjs
       - run: node test/model.test.mjs
+      - run: node test/pr.test.mjs
       - name: Cache cloned training repos
         uses: actions/cache@v4
         with:

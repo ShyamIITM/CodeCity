@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { predictRisk, isFix, describe } from './risk.js';
+import { predictRisk, isFix, describe, auc } from './risk.js';
 import { linkMetrics } from './codestats.js';
+import { prRisk, addedLines } from './prrisk.js';
 import { scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf } from './scan.js';
 import { advice, onboarding, people, knowledgeLoss, changeImpact, analyseSource, resolveImport, reportMarkdown, GLOSSARY, isTest } from './insights.js';
 
@@ -825,6 +826,77 @@ function riskExplainHtml(f) {
   </div>`;
 }
 
+// ---------------------------------------------------------------- proof (time machine)
+// Rewind to a past date, predict with ONLY the history before it, then compare with what really happened after.
+const PROOF_COL = { hit: '#3fb950', miss: '#6e7681', missed: '#d29922' };
+let proofIdx = null;
+const sortedCommits = () => [...state.data.commits].sort((a, b) => a.date - b.date);
+function proofRun(cut) {
+  const data = state.data, cs = sortedCommits();
+  const before = cs.slice(0, cut), after = cs.slice(cut);
+  // judge only files that already existed at the cutoff (touched before it, or never touched in the analysed history)
+  const seenBefore = new Set(before.flatMap((c) => c.files.map((f) => f.path)));
+  const touchedAfter = new Set(after.flatMap((c) => c.files.map((f) => f.path)));
+  const files = data.files.filter((f) => seenBefore.has(f.path) || !touchedAfter.has(f.path));
+  const model = predictRisk(files, before, PRETRAINED);
+  if (!model.ok) return { before, after, error: model.reason };
+  const broke = new Map();
+  for (const c of after) if (isFix(c)) for (const f of c.files) { if (!broke.has(f.path)) broke.set(f.path, []); broke.get(f.path).push(c); }
+  const rows = files.map((f) => ({ path: f.path, p: model.risk.get(f.path), churn: model.stats.get(f.path).churn, fixes: broke.get(f.path) || null }));
+  const y = rows.map((r) => (r.fixes ? 1 : 0)), pos = y.reduce((a, b) => a + b, 0), N = Math.min(10, rows.length);
+  const top = [...rows].sort((a, b) => b.p - a.p).slice(0, N), topChurn = [...rows].sort((a, b) => b.churn - a.churn).slice(0, N);
+  return { before, after, rows, top, N, pos, hits: top.filter((r) => r.fixes).length, churnHits: topChurn.filter((r) => r.fixes).length,
+    random: (pos / rows.length) * N, auc: auc(rows.map((r) => r.p), y), churnAuc: auc(rows.map((r) => r.churn), y),
+    missed: rows.filter((r) => r.fixes && !top.includes(r)).sort((a, b) => b.p - a.p) };
+}
+function showProof() {
+  const el = $('tab-proof'), cs = state.data.commits, n = cs.length, fixes = cs.filter(isFix).length;
+  const head = `<h3>Proof: would CodeCity have predicted it?</h3>
+    <p class="hint">We rewind to a past date, give the model <b>only the history before it</b>, and ask which files will need bug fixes. Then we check against what really happened afterwards. Nothing after the date is used to predict.</p>`;
+  if (n < 30 || fixes < 4) {
+    el.innerHTML = `<section>${head}<p class="na-box">This needs at least 30 commits and a few bug-fix commits in the analysed history (found ${n} commit${n === 1 ? '' : 's'}, ${fixes} bug fix${fixes === 1 ? '' : 'es'}). ${getToken() ? '' : 'Add a token to analyse up to 300 commits.'}</p></section>`;
+    return;
+  }
+  const sorted = sortedCommits(), lo = Math.max(20, Math.floor(n * 0.4)), hi = Math.floor(n * 0.85);
+  if (proofIdx == null || proofIdx < lo || proofIdx > hi) { // default: 6 months ago if inside the range, else 70% through history
+    const i = sorted.findIndex((c) => c.date >= Date.now() - 182 * DAY);
+    proofIdx = i >= lo && i <= hi ? i : Math.floor(n * 0.7);
+  }
+  const R = proofRun(proofIdx), when = new Date(sorted[proofIdx].date).toISOString().slice(0, 10);
+  const link = (c) => `<a target="_blank" rel="noopener" href="https://github.com/${esc(state.data.name)}/commit/${esc(c.sha)}">${esc(c.sha)}</a> ${esc(c.msg.slice(0, 70))} · ${new Date(c.date).toISOString().slice(0, 10)}`;
+  let html = `<section>${head}
+    <div class="proof-cut"><span>Rewind to</span><input type="range" id="proofCut" min="${lo}" max="${hi}" value="${proofIdx}"><b>${when}</b></div>
+    <p class="hint">${R.before.length} commits before → ${R.after.length} commits after this date.</p>`;
+  if (R.error) { el.innerHTML = html + `<p class="na-box">${esc(R.error)}</p></section>`; bindProof(); return; }
+  if (!R.pos) { el.innerHTML = html + `<p class="na-box">No bug-fix commits after ${when} touched these files, so there is nothing to check against. Move the date earlier.</p></section>`; bindProof(); return; }
+  const win = R.hits > Math.max(R.random, R.churnHits);
+  html += `<div class="proof-score">
+      <div class="${win ? 'win' : ''}"><b>${R.hits}/${R.N}</b><small>of CodeCity's top ${R.N} really needed bug fixes</small></div>
+      <div><b>${R.random.toFixed(1)}/${R.N}</b><small>expected picking files at random</small></div>
+      <div><b>${R.churnHits}/${R.N}</b><small>picking the ${R.N} most-edited files</small></div>
+    </div>
+    <p class="hint">Across all ${R.rows.length} files: ranking quality (AUC) <b>${isNaN(R.auc) ? '–' : R.auc.toFixed(2)}</b> vs ${isNaN(R.churnAuc) ? '–' : R.churnAuc.toFixed(2)} for “most edited”. ${R.pos} file${R.pos === 1 ? '' : 's'} actually got bug fixes after ${when}.</p>
+    <div class="proof-key"><span><i style="background:${PROOF_COL.hit}"></i>predicted &amp; broke</span><span><i style="background:${PROOF_COL.miss}"></i>predicted, stayed fine</span><span><i style="background:${PROOF_COL.missed}"></i>broke, not in top ${R.N}</span></div>
+    <button id="proofShow" class="btn block">Show on the city</button></section>
+    <section><h3>CodeCity's top ${R.N} as of ${when}</h3><ul class="proof-list">${R.top.map((r, i) => `<li><span class="rk">${i + 1}</span><div><span class="f" data-p="${esc(r.path)}">${esc(r.path)}</span>
+      ${r.fixes ? `<small>Needed ${r.fixes.length} fix${r.fixes.length === 1 ? '' : 'es'} afterwards: ${link(r.fixes[0])}</small>` : '<small>No bug fix afterwards.</small>'}</div>
+      <span class="${r.fixes ? 'ok' : 'no'}" title="predicted risk">${r.fixes ? '✓' : '–'} ${Math.round(r.p * 100)}</span></li>`).join('')}</ul></section>
+    ${R.missed.length ? `<section><h3>Missed: broke but not in the top ${R.N} (${R.missed.length})</h3><p class="hint">Shown for honesty: these needed fixes that the model did not rank in its top ${R.N}.</p><ul class="proof-list">${R.missed.slice(0, 8).map((r) => `<li><span class="rk">#${R.rows.filter((x) => x.p > r.p).length + 1}</span><div><span class="f" data-p="${esc(r.path)}">${esc(r.path)}</span><small>${link(r.fixes[0])}</small></div><span class="no">${Math.round(r.p * 100)}</span></li>`).join('')}</ul></section>` : ''}`;
+  el.innerHTML = html;
+  linkFiles(el); bindProof();
+  $('proofShow').onclick = () => {
+    const m = new Map();
+    for (const r of R.missed) m.set(r.path, PROOF_COL.missed);
+    for (const r of R.top) m.set(r.path, r.fixes ? PROOF_COL.hit : PROOF_COL.miss);
+    setFocus(m, `Proof as of ${when}: green = predicted & broke · grey = predicted, fine · amber = missed`);
+  };
+}
+function bindProof() {
+  const r = $('proofCut'); if (!r) return;
+  r.oninput = () => { r.nextElementSibling.textContent = new Date(sortedCommits()[+r.value].date).toISOString().slice(0, 10); };
+  r.onchange = () => { proofIdx = +r.value; showProof(); };
+}
+
 // ---------------------------------------------------------------- tabs
 function showTab(name) {
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
@@ -836,7 +908,7 @@ function showExtras() {
   const { data, analysis: a } = state;
   state.ob = onboarding(data, a); state.people = people(data, a);
   $('filelist').innerHTML = a.files.map((f) => `<option value="${esc(f.path)}">`).join('');
-  showStart(); showPeople(); showReport(); $('prOut').innerHTML = '';
+  proofIdx = null; showStart(); showPeople(); showReport(); showProof(); $('prOut').innerHTML = '';
 }
 
 // ---------------------------------------------------------------- start here (beginners)
@@ -912,12 +984,43 @@ $('prGo').onclick = async () => {
       const token = getToken();
       const pr = await gh(`/repos/${state.data.name}/pulls/${num[1]}`, token);
       const files = []; for (let pg = 1; pg <= 10; pg++) { const b = await gh(`/repos/${state.data.name}/pulls/${num[1]}/files?per_page=100&page=${pg}`, token); files.push(...b); if (b.length < 100) break; }
-      runImpact(files.map((f) => f.filename), pr, `PR #${pr.number}: ${pr.title}`);
+      runImpact(files.map((f) => f.filename), pr, `PR #${pr.number}: ${pr.title}`, files);
     } else runImpact(raw.split(/\s+/).filter(Boolean), null, 'Planned change');
   } catch (e) { $('prOut').innerHTML = `<p style="color:#ff7b72">${esc(e.message)}</p>`; }
 };
-function runImpact(paths, pr, label) {
+
+/** Scan the PR's version of each changed file; keep only findings on lines the PR adds. */
+async function scanPrHead(pr, prFiles) {
+  const token = getToken(), out = []; let scanned = 0;
+  const todo = prFiles.filter((f) => f.status !== 'removed' && f.patch && scanPriority(f.filename, 0) >= 0).slice(0, 30);
+  await pool(todo, 6, async (f) => {
+    try {
+      const enc = f.filename.split('/').map(encodeURIComponent).join('/'), repo = pr.head.repo?.full_name || state.data.name;
+      const r = state.data.private
+        ? await fetch(`https://api.github.com/repos/${repo}/contents/${enc}?ref=${pr.head.sha}`, { headers: { Accept: 'application/vnd.github.raw', ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
+        : await fetch(`https://raw.githubusercontent.com/${repo}/${pr.head.sha}/${enc}`);
+      if (!r.ok) return;
+      const text = await r.text(), added = addedLines(f.patch);
+      const { findings } = await scanInWorker(f.filename, text);
+      scanned++;
+      for (const x of findings) if (added.has(x.line) && (x.sev === 'high' || x.sev === 'medium')) out.push({ ...x, title: ruleInfo(x.rule)?.title || x.rule });
+    } catch { /* unreadable file: skip */ }
+  });
+  out.scanned = scanned;
+  return out;
+}
+
+function prFactorsHtml(R, pr) {
+  const ev = (e) => `<div class="ev">${e.sha ? `<a target="_blank" rel="noopener" href="https://github.com/${esc(state.data.name)}/commit/${esc(e.sha)}">${esc(e.text)} ↗</a>`
+    : e.line && pr ? `<a target="_blank" rel="noopener" href="${esc(pr.html_url)}/files">${esc(e.text)} ↗</a>` : e.file ? `<span class="f" data-p="${esc(e.file)}">${esc(e.text)}</span>` : esc(e.text)}${e.code ? `<code class="snip">${esc(e.code)}</code>` : ''}</div>`;
+  return `<ul class="adv pr-factors">${R.factors.map((f) => `<li class="${f.sev}"><b>${esc(f.title)}</b>${f.pts ? `<span class="pts">+${f.pts}</span>` : ''}${f.evidence.filter((e) => e.text).map(ev).join('')}</li>`).join('')}</ul>`;
+}
+
+function runImpact(paths, pr, label, prFiles = null) {
   const a = state.analysis, r = changeImpact(paths, a, pr?.user?.login);
+  const why = (p) => { const m = a.model; const c = m.ok && m.contrib.get(p)?.find((x) => x.c > 0); return c ? describe(c.key, m.stats.get(p)) : ''; };
+  const score = (introduced) => prRisk({ paths, a, commits: state.data.commits, pr, impact: r, introduced, contrib: why });
+  let R = score(prFiles ? Object.assign([], { pending: true }) : []);
   const m = new Map(); r.known.forEach((p) => m.set(p, '#ffffff')); r.impacted.forEach(([p]) => m.set(p, '#c77dff'));
   setFocus(m, `${label}: white = changed, purple = likely affected`);
   showTab('pr');
@@ -925,8 +1028,10 @@ function runImpact(paths, pr, label) {
   const li = (p, small) => `<li><span class="f" data-p="${esc(p)}">${esc(p)}</span>${small ? `<small>${small}</small>` : ''}</li>`;
   $('prOut').innerHTML = `<div class="risk-head"><div><div class="file-head" style="margin:0"><div class="name">${esc(label)}</div>
     ${pr ? `<div class="dir">by ${esc(pr.user.login)} · ${pr.changed_files} files · +${pr.additions}/−${pr.deletions} · <a target="_blank" rel="noopener" href="${esc(pr.html_url)}">open ↗</a></div>` : `<div class="dir">${r.known.length} file(s) · max file risk ${(r.maxRisk * 100).toFixed(0)}/100</div>`}</div></div>
-    <span class="pill ${r.level}">${r.level} risk</span></div>
-    <h3>Review checklist</h3><ul class="adv">
+    <span class="pill ${R.level}" id="prLevel">${R.level} risk</span></div>
+    <h3>Why this risk level <small class="hint" id="prScore">score ${R.score}${prFiles ? ' · scanning the PR’s new code…' : ''}</small></h3>
+    <div id="prFactors">${prFactorsHtml(R, pr)}</div>
+    <h3 style="margin-top:14px">Review checklist</h3><ul class="adv">
       ${r.impacted.length ? `<li class="high">${r.impacted.length} file(s) usually change together with these but are <b>not</b> in this change — check they don't need updating too.</li>` : '<li class="ok">No forgotten co-change partners detected.</li>'}
       ${r.missingTests.length ? `<li class="med">Tests exist for ${r.missingTests.length} changed file(s) but weren't updated: ${r.missingTests.map((p) => esc(p.split('/').pop())).join(', ')}.</li>` : ''}
       ${r.proven.length ? `<li class="high">${r.proven.length} proven issue(s) in the changed files (${[...new Set(r.proven.map((x) => ruleInfo(x.rule)?.title))].slice(0, 3).map(esc).join(', ')}) — fix before merging. See the Issues tab.</li>` : ''}
@@ -939,12 +1044,20 @@ function runImpact(paths, pr, label) {
     <button id="cpChecklist" class="btn block">Copy checklist as PR comment</button>`;
   linkFiles($('prOut'));
   $('cpChecklist').onclick = () => {
-    const md = [`### CodeCity review: ${label}`, `Risk: **${r.level}**`, '',
+    const md = [`### CodeCity review: ${label}`, `Risk: **${R.level}** (score ${R.score})`, '',
+      ...R.factors.filter((f) => f.pts).map((f) => `- ${f.title}${f.evidence.length ? ': ' + f.evidence.slice(0, 3).map((e) => e.text).join('; ') : ''}`), '',
       ...r.impacted.map(([p, v]) => `- [ ] Check \`${p}\` (changed with \`${v.via}\` in ${v.n} past commits)`),
       ...r.missingTests.map((p) => `- [ ] Update tests for \`${p}\``),
       r.reviewers.length ? `\nSuggested reviewers: ${r.reviewers.map(([n]) => '@' + n).join(' ')}` : ''].join('\n');
     navigator.clipboard?.writeText(md); $('cpChecklist').textContent = '✓ Copied';
   };
+  if (prFiles) scanPrHead(pr, prFiles).then((introduced) => {
+    if (!$('prFactors')) return;
+    R = score(introduced);
+    $('prFactors').innerHTML = prFactorsHtml(R, pr); linkFiles($('prFactors'));
+    $('prLevel').className = `pill ${R.level}`; $('prLevel').textContent = `${R.level} risk`;
+    $('prScore').textContent = `score ${R.score} · scanned ${introduced.scanned} changed file${introduced.scanned === 1 ? '' : 's'}`;
+  });
 }
 
 // ---------------------------------------------------------------- report

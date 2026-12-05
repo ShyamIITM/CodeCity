@@ -56,6 +56,9 @@ not('re.js', `const m = /a/.exec(s);`, 'eval');
 not('run.js', `exec("ls", cb)`, 'eval');
 has('db.js', 'db.query("SELECT * FROM users WHERE id = " + req.params.id);', 'sql-injection', 1);
 has('db.js', 'db.query(`SELECT * FROM users WHERE id = ${id}`);', 'sql-injection', 1);
+has('db.js', `db.query("SELECT * FROM users WHERE name = '" + req.query.name + "'");`, 'sql-injection', 1); // quote inside the string
+has('db.php', `$q = 'SELECT * FROM users WHERE id = ' . $id;`, 'sql-injection', 1);
+not('ui.js', 'log("Selected items from list" + x);', 'sql-injection');
 has('db.py', 'cur.execute(f"SELECT * FROM users WHERE name = \'{name}\'")', 'sql-injection', 1);
 has('db.go', 'q := fmt.Sprintf("SELECT * FROM t WHERE id=%s", id)', 'sql-injection');
 not('db.js', 'db.query("SELECT * FROM users WHERE id = ?", [id]);', 'sql-injection');

@@ -53,6 +53,7 @@ const PLACEHOLDER = /^(x+|\*+|\.+|changeme|change_me|password|passw(or)?d|secret
 // ------------------------------------------------------------------ rule catalogue
 // kind: 'line' (regex per line), 'text' (regex on whole file), 'file' (path/content check)
 // langs: '*' = any text file, 'code' = any source language, or an array of language ids.
+const SQL = '(SELECT\\s.+\\sFROM|INSERT\\s+INTO|UPDATE\\s+\\w+\\s+SET|DELETE\\s+FROM)', JOIN = '(\\+|%|\\.\\s*format\\(|\\.\\.|\\.\\s*\\$)\\s*\\w';
 export const RULES = [
   // ---- secrets (any file, including comments)
   { id: 'secret-aws-key', sev: 'high', langs: '*', kind: 'line', re: /\b(AKIA|ASIA)[0-9A-Z]{16}\b/,
@@ -111,7 +112,10 @@ export const RULES = [
     why: 'Running strings as code lets anyone who controls the string run arbitrary code on your machine or in the user’s browser.',
     fix: 'Parse data with JSON.parse / ast.literal_eval, or use a lookup table instead of building code.' },
   { id: 'sql-injection', sev: 'high', langs: 'code', kind: 'line', cwe: 89,
-    re: /(["'`])\s*(SELECT\s.+\sFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b[^"'`]*\1\s*(\+|%|\.\s*format\(|\.\.)\s*\w|`[^`]*\b(SELECT\s.+\sFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b[^`]*\$\{|\bf"[^"]*\b(SELECT\s.+\sFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b[^"]*\{|\bf'[^']*\b(SELECT\s.+\sFROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM)\b[^']*\{|Sprintf\(\s*"[^"]*\b(SELECT|INSERT|UPDATE|DELETE)\b/i,
+    re: new RegExp([
+      `"\\s*${SQL}\\b[^"\\n]*"\\s*${JOIN}`, `'\\s*${SQL}\\b[^'\\n]*'\\s*${JOIN}`,      // "SELECT … WHERE x = '" + v
+      `\`[^\`]*\\b${SQL}\\b[^\`]*\\$\\{`, `\\bf"[^"]*\\b${SQL}\\b[^"]*\\{`, `\\bf'[^']*\\b${SQL}\\b[^']*\\{`, // template / f-string
+      `Sprintf\\(\\s*"[^"]*\\b(SELECT|INSERT|UPDATE|DELETE)\\b`].join('|'), 'i'),
     title: 'SQL query built by joining strings (SQL injection risk)',
     why: 'If any part of the joined value comes from a user, they can change the query and read or delete your data.',
     fix: 'Use parameterised queries / placeholders (?, $1, :name) and pass values separately.' },
