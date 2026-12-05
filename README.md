@@ -15,29 +15,64 @@ Deep-link: `index.html#owner/repo:subfolder`.
 ## Deploy (free)
 Settings → Pages → Deploy from branch → `main` / root.
 
-## Proven issues (Issues tab) — evidence, not guesses
-`scan.js` reads the actual file contents (all text file types) in a Web Worker and reports only
-problems it can point at: **file + line + the code**, why it matters, how to fix it, and the CWE it maps to.
-48 rules cover committed secrets (masked), `.env`/key files, merge-conflict markers, SQL/command injection,
-`eval`, disabled TLS, weak randomness/hashes, empty catch blocks, broken JSON/YAML, risky Dockerfiles and
-GitHub Actions, deep nesting/long functions, plus language packs for JS/TS, Python, Java/Kotlin, Go, C/C++,
-PHP, Ruby, Rust and shell. Each finding has a confidence label (**certain / likely / check**). Dependencies from
-lock files are checked against the public **OSV.dev** vulnerability database. Rules are unit-tested:
-`node test/rules.test.mjs`. False positives can be dismissed ("Not a problem") and the list exported as a
-GitHub checklist.
+## How it works
+See **[how.html](how.html)** (linked as *How it works* in the app): architecture diagram, the live model card,
+held-out scores per repo, the full rule catalogue and the known limits.
+
+## Proven issues (Issues tab): evidence, not guesses
+`scan.js` reads the actual contents of every text file in a Web Worker and reports only problems it can point at:
+**file + line + the code**, why it matters, how to fix it, and the CWE it maps to. 49 rules cover:
+- committed secrets (shown masked) and `.env`/key files;
+- merge-conflict markers;
+- SQL and command injection, `eval`, disabled TLS, weak randomness and hashes;
+- empty catch blocks;
+- broken JSON/YAML, risky Dockerfiles and GitHub Actions;
+- language packs for JS/TS, Python, Java/Kotlin, Go, C/C++, PHP, Ruby, Rust and shell.
+
+Each finding is labelled **certain / likely / check**. Dependencies from 9 lock-file formats are checked against
+**OSV.dev**. False alarms can be dismissed, and the list exported as a GitHub checklist.
+
+### Real parsing (Tree-sitter, 13 languages)
+Code in JS, TS, TSX, Python, Java, Go, Rust, C, C++, C#, PHP, Kotlin and shell is parsed in the browser with
+**Tree-sitter** (WebAssembly, `vendor/tree-sitter/`, MIT/Unlicense). This gives:
+- exact functions with line ranges, cyclomatic complexity, nesting depth and parameter count;
+- a name-based call graph ("called 14× in 6 files");
+- fewer false alarms: pattern matches the parser shows to be inside comments are dropped;
+- exact *complex / deeply nested / long function* findings.
+
+## Proof tab: would it have predicted it?
+Pick a past date. CodeCity predicts with **only the history before it**, then shows which of its top-10 files
+really needed bug fixes afterwards, with commit links. It compares against random picks and against "most-edited
+files", lists the files it missed, and can colour the city green, grey or amber.
+
+## Review tab: PR risk check
+Paste a PR number. The risk level is built from measured factors, each with evidence:
+- size and spread across the codebase;
+- edits to the repo's most bug-prone files;
+- recent bug fixes on the same files;
+- forgotten co-change partners;
+- the author's experience with these files;
+- missing tests;
+- **proven issues on the exact lines the PR adds** (the PR's head code is scanned and matched to the diff).
 
 ## Bug-risk prediction (trained, validated, explainable)
-The score is a logistic regression on 8 git-history signals (churn, size, lines changed, authors,
-minor-author share, co-change partners, past fixes, recency), z-scored within each repo.
-- **Trained offline** on 30 public repos in 8 languages (`train/train.mjs`, list in `train/repos.txt`):
-  features from the older 75% of history → label "got a bug-fix commit in the newest 25%".
-- **Validated leave-one-repo-out**: every repo is scored by a model that never saw it.
-  Current `model.json`: **AUC 0.80** vs 0.70 for a commit-count-only baseline; beats the baseline on 29/30 repos.
-- **Retrain**: Actions → *Train risk model* → Run workflow (also runs monthly, commits `model.json`).
-  Locally: `node train/train.mjs`.
-- **Receipts**: clicking a building shows each signal's contribution and links to the actual bug-fix commits.
-- **Confidence gate**: repos with < 10 commits get no score at all; if a repo has ≥ 30 commits and ≥ 6 fixes,
-  the model is also forward-tested on that repo and the result shown (marked *weak* below AUC 0.6).
+A logistic regression on signals from git history (churn, size, authors, co-change partners, past fixes,
+recency, …) and from the code itself (lines of code, decision points, fan-in/fan-out, matching test file,
+proven issues), z-scored within each repo.
+- **What counts as a bug:** a fix commit that is not cosmetic (typo, lint, format, docs:/chore:/ci:) and doesn't
+  touch only docs, tests or config. In the GitHub Action, commits that reference issues labelled `bug` also count
+  as confirmed bugs.
+- **Training mirrors real use:** snapshots of 94 public repos, each being the last 300 (or 100) commits → which
+  files got a bug fix in the *next* 100 commits.
+- **Validated with grouped 10-fold CV by repository:** every repo is scored by a model that never saw it.
+  History + code signals reach AUC ≈0.86, against ≈0.79 for "most-edited files". `model.json` holds the exact
+  current numbers.
+- **Retrain:** Actions → *Train risk model* (also runs monthly, and on changes to `train/`, `risk.js` or
+  `codestats.js`). Locally: `node train/train.mjs`.
+- **Receipts:** clicking a building shows each signal's contribution and links to the bug-fix commits.
+
+## Tests
+`node test/rules.test.mjs` (159), `node test/model.test.mjs` (35), `node test/pr.test.mjs` (15).
 
 ## History replay
 The timeline slider / ▶ button replays the sampled commits: files appear when they are added,

@@ -1,1 +1,1 @@
-["churn","size","lines","authors","minor","partners","fixes","recency"]
+["churn","size","lines","authors","minor","partners","fixes","recency","loc","branches","perFunc","longest","commentRatio","fanOut","issues","fanIn","hasTest","isCode"]
