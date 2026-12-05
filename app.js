@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
+import { predictRisk, isFix } from './risk.js';
 
 const $ = (id) => document.getElementById(id);
 const DAY = 86400000;
@@ -36,7 +37,7 @@ async function pool(items, n, fn) {
 }
 
 async function loadRepo({ owner, repo }, path, token, status) {
-  const key = `cc:${owner}/${repo}:${path}`;
+  const key = `cc2:${owner}/${repo}:${path}`;
   const cached = JSON.parse(localStorage.getItem(key) || 'null');
   if (cached && Date.now() - cached.at < DAY) { status('Loaded from cache (<24h old).'); return cached.data; }
 
@@ -69,7 +70,7 @@ async function loadRepo({ owner, repo }, path, token, status) {
       author: d.author?.login || d.commit.author.name,
       date: Date.parse(d.commit.author.date),
       msg: d.commit.message.split('\n')[0].slice(0, 100),
-      files: (d.files || []).map((f) => ({ path: f.filename, ch: f.changes || 0 })),
+      files: (d.files || []).map((f) => ({ path: f.filename, ch: f.changes || 0, st: f.status })),
     };
   });
   const data = { name: `${owner}/${repo}`, branch, prefix, files, commits, truncated: !!tree.truncated };
@@ -85,14 +86,18 @@ function demoData() {
     files.push({ path: `${d}/file${i}.${d === 'docs' ? 'md' : 'ts'}`, size: (200 + rnd() ** 3 * 40000) | 0 });
   const authors = ['ana', 'bo', 'chen', 'dev', 'eli'];
   const commits = [];
-  const now = Date.now();
+  const now = Date.now(), seen = new Set();
   for (let i = 0; i < 200; i++) {
     const base = files[(rnd() ** 2 * files.length) | 0];
     const set = new Set([base.path]);
     for (let k = rnd() * 4 | 0; k > 0; k--) set.add(files[(rnd() * files.length) | 0].path);
     if (base.path.includes('core/file0')) set.add('tests/file0.ts');
-    commits.push({ sha: i.toString(16).padStart(7, '0'), author: authors[(rnd() ** 1.5 * 5) | 0],
-      date: now - rnd() * 400 * DAY, msg: 'demo commit ' + i, files: [...set].map((p) => ({ path: p, ch: 1 + (rnd() * 80 | 0) })) });
+    const date = now - (200 - i) * 2 * DAY - rnd() * DAY;
+    const risky = base.size > 12000 || base.path.includes('core');
+    const fix = rnd() < (risky ? 0.55 : 0.12);
+    commits.push({ sha: i.toString(16).padStart(7, '0'), author: authors[(rnd() ** 1.5 * 5) | 0], date,
+      msg: fix ? `fix: crash in ${base.path.split('/').pop()}` : 'feat: update ' + base.path.split('/').pop(),
+      files: [...set].map((p) => ({ path: p, ch: 1 + (rnd() * 80 | 0), st: seen.has(p) ? 'modified' : (seen.add(p), i > 20 ? 'added' : 'modified') })) });
   }
   return { name: 'demo/offline-city', branch: 'main', prefix: '', files, commits, truncated: false };
 }
@@ -132,7 +137,22 @@ function analyse(data) {
   const coupling = [...pairs.entries()].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).slice(0, 40)
     .map(([k, n]) => { const [a, b] = k.split('\u0000'); return { a, b, n, deg: n / Math.min(byPath.get(a).churn, byPath.get(b).churn) }; });
   const authors = new Set(data.commits.map((c) => c.author));
-  return { files, byPath, coupling, maxChurn, oldest, authors };
+  // ML bug-risk prediction (see risk.js)
+  const model = predictRisk(data.files, data.commits);
+  const rv = [...model.risk.values()], rmin = Math.min(...rv), rmax = Math.max(...rv);
+  for (const f of files) { f.riskRaw = model.risk.get(f.path) ?? 0; f.risk = rmax > rmin ? (f.riskRaw - rmin) / (rmax - rmin) : 0; f.fixes = 0; }
+  // timeline for history replay (oldest -> newest)
+  const timeline = [...data.commits].sort((a, b) => a.date - b.date);
+  for (const f of files) { f.touch = []; f.born = -1; }
+  timeline.forEach((c, i) => {
+    const fx = isFix(c);
+    for (const x of c.files) {
+      const m = byPath.get(x.path); if (!m) continue;
+      m.touch.push(i); if (fx) m.fixes++;
+      if (x.st === 'added' && m.born < 0) m.born = i;
+    }
+  });
+  return { files, byPath, coupling, maxChurn, oldest, authors, model, timeline };
 }
 
 // ---------------------------------------------------------------- layout
@@ -213,6 +233,7 @@ addEventListener('resize', resize);
 const ramps = {
   hotspot: ['#2d6a4f', '#f4d35e', '#e63946'], churn: ['#1d3557', '#457b9d', '#f1faee'],
   age: ['#f0883e', '#9ecae1', '#3a4a6b'], owners: ['#e63946', '#f4d35e', '#52b788'],
+  risk: ['#1f6f8b', '#c9a227', '#ff2e4c'], heat: ['#2a3140', '#f0883e', '#fff3b0'],
 };
 const rampColor = (name, t) => {
   const r = ramps[name].map((c) => new THREE.Color(c)); t = Math.max(0, Math.min(1, t));
@@ -220,13 +241,14 @@ const rampColor = (name, t) => {
 };
 function metricT(f, by) {
   const a = state.analysis;
+  if (by === 'risk') return f.risk;
   if (by === 'hotspot') return f.hotspot;
   if (by === 'churn') return Math.log1p(f.churn) / Math.log1p(a.maxChurn);
   if (by === 'age') return f.last ? (Date.now() - f.last) / (Date.now() - a.oldest + 1) : 1;
   if (by === 'owners') return f.churn ? Math.min(1, (f.bus - 1) / 3) : 0.5;
 }
 function legend(by) {
-  const lbl = { hotspot: ['cold', 'hotspot'], churn: ['0 commits', `${state.analysis.maxChurn} commits`], age: ['changed recently', 'untouched / old'], owners: ['1 owner (risk)', '4+ owners'] }[by];
+  const lbl = { heat: ['quiet', 'just changed'], risk: ['low predicted risk', 'high predicted risk'], hotspot: ['cold', 'hotspot'], churn: ['0 commits', `${state.analysis.maxChurn} commits`], age: ['changed recently', 'untouched / old'], owners: ['1 owner (risk)', '4+ owners'] }[by];
   $('legend').innerHTML = `<div class="bar" style="background:linear-gradient(90deg,${ramps[by].join(',')})"></div><div class="ends"><span>${lbl[0]}</span><span>${lbl[1]}</span></div>`;
 }
 
@@ -263,22 +285,31 @@ function buildCity() {
 
 function restyle() {
   if (!city) return;
-  const by = $('colorBy').value, hb = $('heightBy').value, flat = $('topDown').checked;
+  const hb = $('heightBy').value, flat = $('topDown').checked;
+  const tl = state.analysis.timeline, T = timeIdx(), live = T < tl.length - 1;
+  const by = live ? 'heat' : $('colorBy').value;
+  const tDate = tl[T]?.date ?? Date.now(), halfLife = Math.max(DAY, (tl.at(-1)?.date - tl[0]?.date) * 0.04 || DAY);
   const m4 = new THREE.Matrix4();
   city.lots.forEach((l, i) => {
-    const t = hb === 'loc' ? Math.log1p(l.f.loc) / Math.log1p(city.maxLoc) : Math.log1p(l.f.churn) / Math.log1p(city.maxChurn);
-    l.ht = flat ? 0.8 : 1 + t * 90;
-    m4.makeScale(l.bw, l.ht, l.bd).setPosition(l.cx, l.base, l.cz);
+    const f = l.f;
+    let n = f.touch.length, heat = 0;
+    if (live) { n = upTo(f.touch, T); heat = n ? Math.exp(-(tDate - tl[f.touch[n - 1]].date) / halfLife) : 0; }
+    const t = hb === 'loc' ? Math.log1p(f.loc) / Math.log1p(city.maxLoc) : Math.log1p(n) / Math.log1p(city.maxChurn);
+    const hidden = live && f.born > T;
+    l.ht = hidden ? 0.001 : flat ? 0.8 : 1 + t * 90;
+    m4.makeScale(hidden ? 0.001 : l.bw, l.ht, hidden ? 0.001 : l.bd).setPosition(l.cx, l.base, l.cz);
     city.bm.setMatrixAt(i, m4);
-    const c = rampColor(by, metricT(l.f, by));
+    const c = rampColor(by, live ? heat : metricT(f, by));
     if (i === selected) c.set('#ffffff');
     city.bm.setColorAt(i, c);
   });
   city.bm.instanceMatrix.needsUpdate = true; city.bm.instanceColor.needsUpdate = true;
   city.bm.computeBoundingSphere();
   legend(by);
-  drawArcs();
+  if (!live || !playing) drawArcs();
 }
+const upTo = (arr, T) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; arr[m] <= T ? (lo = m + 1) : (hi = m); } return lo; };
+const timeIdx = () => Math.min(+$('time').value, (state?.analysis.timeline.length || 1) - 1);
 
 function drawArcs() {
   if (city.arcs) { city.group.remove(city.arcs); city.arcs.geometry.dispose(); city.arcs = null; }
@@ -350,6 +381,8 @@ function select(i) {
     <tr><td>Commits (sampled)</td><td>${f.churn}</td></tr>
     <tr><td>Lines changed</td><td>${f.lines}</td></tr>
     <tr><td>Last change</td><td>${f.last ? Math.round((Date.now() - f.last) / DAY) + ' days ago' : 'not in sample'}</td></tr>
+    <tr><td>Predicted bug risk</td><td>${(f.risk * 100).toFixed(0)} / 100</td></tr>
+    <tr><td>Bug-fix commits</td><td>${f.fixes}</td></tr>
     <tr><td>Hotspot score</td><td>${(f.hotspot * 100).toFixed(0)}</td></tr>
     <tr><td>Bus factor</td><td>${f.churn ? f.bus : '–'}</td></tr>
     <tr><td>Top authors</td><td>${f.top.map(([n, c]) => `${esc(n)} (${c})`).join('<br>') || '–'}</td></tr></table>
@@ -377,6 +410,49 @@ function showStats() {
   $('hotlist').querySelectorAll('li').forEach((li) => (li.onclick = () => select(city.index.get(li.dataset.p))));
 }
 
+function showModel() {
+  const m = state.analysis.model, el = $('model');
+  const pct = (v) => (isNaN(v) ? '–' : (v * 100).toFixed(0) + '%');
+  let html = `<h3>Bug-risk model</h3><table><tr><td>Bug-fix commits found</td><td>${m.fixCount} / ${m.commits}</td></tr>`;
+  if (m.eval) {
+    const e = m.eval, win = e.auc > e.baseAuc;
+    html += `<tr><td>Forward-test AUC</td><td class="${win ? 'good' : 'bad'}">${e.auc.toFixed(2)}</td></tr>
+      <tr><td>Churn-only baseline AUC</td><td>${e.baseAuc.toFixed(2)}</td></tr>
+      <tr><td>Precision@10 (model)</td><td>${pct(e.p10)}</td></tr>
+      <tr><td>Precision@10 (baseline)</td><td>${pct(e.baseP10)}</td></tr>
+      <tr><td>Random guess would hit</td><td>${pct(e.prevalence)}</td></tr></table>`;
+    const mx = Math.max(...m.weights.map((w) => Math.abs(w[1])));
+    html += `<h3 style="margin-top:8px">What drives risk</h3>` + m.weights.map(([n, w]) =>
+      `<div class="w"><span>${n}</span><i style="width:${(Math.abs(w) / mx) * 100}px;background:${w > 0 ? '#ff7b72' : '#58a6ff'}"></i></div>`).join('');
+    html += `<p>Logistic regression trained on history up to the 50% mark to predict bug fixes in 50–75%, then tested on the newest 25% it never saw (${e.testCommits} commits). Red bars raise risk, blue lower it.</p>`;
+  } else html += `</table><p>${m.reason} Showing a heuristic risk score instead.</p>`;
+  el.innerHTML = html;
+}
+
+// history replay
+let playing = false, playTimer = 0;
+function setupTimeline() {
+  const n = state.analysis.timeline.length; const r = $('time');
+  r.max = Math.max(0, n - 1); r.value = r.max; updateTimeLabel();
+}
+function updateTimeLabel() {
+  const tl = state.analysis.timeline, T = timeIdx(), c = tl[T];
+  $('timeLabel').textContent = !c ? 'No commits' : T >= tl.length - 1 ? `Now · ${tl.length} commits · drag or ▶ to replay`
+    : `${new Date(c.date).toISOString().slice(0, 10)} · ${c.sha} ${c.author}: ${c.msg}`;
+}
+$('time').oninput = () => { updateTimeLabel(); restyle(); };
+$('play').onclick = () => {
+  if (!state) return;
+  playing = !playing; $('play').textContent = playing ? '❚❚' : '▶';
+  clearInterval(playTimer); if (!playing) { restyle(); return; }
+  const r = $('time'); if (+r.value >= +r.max) r.value = 0;
+  const step = Math.max(1, Math.round(+r.max / 300));
+  playTimer = setInterval(() => {
+    r.value = Math.min(+r.max, +r.value + step); updateTimeLabel(); restyle();
+    if (+r.value >= +r.max) $('play').click();
+  }, 50);
+};
+
 // ---------------------------------------------------------------- wiring
 function status(msg, err) { $('status').textContent = msg; $('status').className = err ? 'err' : ''; }
 
@@ -386,7 +462,7 @@ async function run(repoStr, path, demo) {
     if ($('token').value) sessionStorage.setItem('cc:token', $('token').value.trim());
     const data = demo ? demoData() : await loadRepo(parseRepo(repoStr), path, token, status);
     state = { data, analysis: analyse(data) }; selected = -1;
-    buildCity(); showStats(); select(-1);
+    setupTimeline(); buildCity(); showStats(); showModel(); select(-1);
     status(`Built ${state.analysis.files.length} buildings from ${data.commits.length} commits.`);
     if (!demo) history.replaceState(null, '', `#${data.name}${path ? ':' + path : ''}`);
   } catch (e) { console.warn(e); status(e.message, true); }

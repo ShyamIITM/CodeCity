@@ -26,11 +26,18 @@
 </header>
 
 <main>
-  <div id="view"></div>
+  <div id="view">
+    <div id="timebar">
+      <button id="play" title="Replay history">▶</button>
+      <input id="time" type="range" min="0" max="0" value="0">
+      <span id="timeLabel">History</span>
+    </div>
+  </div>
   <aside id="panel">
     <section>
       <label>Color by
         <select id="colorBy">
+          <option value="risk">Predicted bug risk (ML)</option>
           <option value="hotspot">Hotspot (churn × size)</option>
           <option value="churn">Churn (commits)</option>
           <option value="age">Age (last change)</option>
@@ -49,6 +56,7 @@
     </section>
     <section id="status">Paste a repo URL or pick a preset.</section>
     <section id="stats"></section>
+    <section id="model"></section>
     <section id="inspector"><em>Click a building to inspect it.</em></section>
     <section id="hotlist"></section>
   </aside>

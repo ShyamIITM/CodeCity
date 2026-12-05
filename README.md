@@ -14,3 +14,15 @@ Deep-link: `index.html#owner/repo:subfolder`.
 
 ## Deploy (free)
 Settings → Pages → Deploy from branch → `main` / root.
+
+## Bug-risk prediction (ML, validated)
+`risk.js` trains an L2-regularised logistic regression in the browser on 8 process metrics
+(churn, size, lines changed, authors, minor-author share, co-change degree, past fixes, recency).
+Bug-fix commits are labelled by keyword. Validation is a **forward time split**: train on the first
+50% of history → predict fixes in 50–75%; then test on the newest 25%, which the model never saw.
+The panel reports ROC-AUC and precision@10 against a churn-only baseline and random guessing,
+plus the learned feature weights.
+
+## History replay
+The timeline slider / ▶ button replays the sampled commits: files appear when they are added,
+and glow by how recently they changed ("heat trail").
