@@ -210,3 +210,6 @@ input::-webkit-calendar-picker-indicator { display: none !important; }
 .remember { display: flex; align-items: center; gap: 8px; font-size: 12.5px; margin-bottom: 10px; cursor: pointer; }
 .remember input { width: auto; margin: 0; }
 #settingsBtn.has-token { border-color: var(--green); color: var(--green); }
+#settingsBtn { border-color: #9e6a03; color: #e3b341; }
+#settingsBtn.has-token { border-color: var(--green); color: var(--green); }
+#settingsBtn .key { font-size: 12px; }

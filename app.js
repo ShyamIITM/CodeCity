@@ -45,9 +45,9 @@ async function gh(url, token) {
   const remaining = r.headers.get('x-ratelimit-remaining'), reset = +r.headers.get('x-ratelimit-reset');
   if ((r.status === 403 || r.status === 429) && (remaining === '0' || /rate limit/i.test(msg))) {
     const at = reset ? new Date(reset * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'within the hour';
-    throw new UserError('GitHub’s request limit was reached', `Without a token GitHub allows 60 requests per hour (resets at ${at}). Click ⚙ and paste a free GitHub token to get 5,000/hour.`, 'token');
+    throw new UserError('GitHub’s request limit was reached', `Without a token GitHub allows 60 requests per hour (resets at ${at}). Click "Add token" (top right) and paste a free GitHub token to get 5,000/hour.`, 'token');
   }
-  if (r.status === 401) throw new UserError('Your GitHub token was rejected', 'It may be expired or mistyped. Click ⚙ to fix or clear it.', 'token');
+  if (r.status === 401) throw new UserError('Your GitHub token was rejected', 'It may be expired or mistyped. Click "Token added" (top right) to fix or clear it.', 'token');
   if (r.status === 404) throw new UserError(token ? 'Repository not found' : 'Repository not found — is it private?', token
     ? 'Check the link for typos. For a private repo, your token must have read access to it (fine-grained token: Contents + Metadata = Read-only, with this repo selected; classic token: the "repo" scope).'
     : 'Private repositories need a GitHub token so CodeCity can read them. Click "Add a GitHub token" below — it takes a minute. If the repo is public, check the link for typos.', 'token');
@@ -798,7 +798,7 @@ function getToken() {
   }
   return sessionStorage.getItem('cc:token') || localStorage.getItem('cc:token') || '';
 }
-function updateTokenState() { $('settingsBtn').classList.toggle('has-token', !!$('token').value.trim()); }
+function updateTokenState() { const on = !!$('token').value.trim(); $('settingsBtn').classList.toggle('has-token', on); $('tokenLabel').textContent = on ? 'Token added' : 'Add token'; }
 (() => { const t = localStorage.getItem('cc:token') || sessionStorage.getItem('cc:token'); if (t) { $('token').value = t; $('remember').checked = !!localStorage.getItem('cc:token'); } updateTokenState(); })();
 $('token').oninput = updateTokenState;
 $('remember').onchange = () => { if (!$('remember').checked) localStorage.removeItem('cc:token'); else if ($('token').value.trim()) localStorage.setItem('cc:token', $('token').value.trim()); };
