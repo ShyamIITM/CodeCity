@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CodeCity — Git Forensics</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body>
+<header>
+  <h1>Code<span>City</span></h1>
+  <form id="form">
+    <input id="repo" placeholder="https://github.com/owner/repo  (or owner/repo)" autocomplete="off">
+    <input id="path" placeholder="subfolder (optional)" size="14">
+    <input id="token" type="password" placeholder="GitHub token (optional)" size="18">
+    <button type="submit">Build city</button>
+  </form>
+  <div class="presets">
+    <button data-repo="facebook/react" data-path="packages">React</button>
+    <button data-repo="torvalds/linux" data-path="kernel">Linux /kernel</button>
+    <button data-repo="vuejs/core">Vue</button>
+    <button data-repo="ShyamIITM/CodeCity">This repo</button>
+    <button data-demo="1">Offline demo</button>
+  </div>
+</header>
+
+<main>
+  <div id="view"></div>
+  <aside id="panel">
+    <section>
+      <label>Color by
+        <select id="colorBy">
+          <option value="hotspot">Hotspot (churn × size)</option>
+          <option value="churn">Churn (commits)</option>
+          <option value="age">Age (last change)</option>
+          <option value="owners">Bus factor (authors)</option>
+        </select>
+      </label>
+      <label>Height by
+        <select id="heightBy">
+          <option value="loc">Size (est. LOC)</option>
+          <option value="churn">Churn</option>
+        </select>
+      </label>
+      <label class="chk"><input type="checkbox" id="topDown"> 2D top-down</label>
+      <label class="chk"><input type="checkbox" id="coupling" checked> Show coupling arcs</label>
+      <div id="legend"></div>
+    </section>
+    <section id="status">Paste a repo URL or pick a preset.</section>
+    <section id="stats"></section>
+    <section id="inspector"><em>Click a building to inspect it.</em></section>
+    <section id="hotlist"></section>
+  </aside>
+</main>
+<div id="tip"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
