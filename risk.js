@@ -15,41 +15,69 @@ export const isFix = (c) => FIX_RE.test(c.msg) && !/^(merge|revert)\b/i.test(c.m
 export const MIN_COMMITS = 10;            // below this we refuse to predict
 export const MIN_EVAL = { commits: 30, fixes: 6 }; // below this we cannot validate on this repo
 
-export const FEATURES = [
-  ['churn', 'commits touching the file'],
-  ['size', 'file size'],
-  ['lines', 'lines added + removed'],
-  ['authors', 'different authors'],
-  ['minor', 'share of edits by non-main authors'],
-  ['partners', 'files it changes together with'],
-  ['fixes', 'past bug-fix commits'],
-  ['recency', 'how recently it changed'],
-];
+const TEST_RE = /(^|\/)(tests?|__tests__|spec|specs)\/|[._-](test|spec)\.[a-z]+$|_test\.(go|py)$|(^|\/)test_[^/]*$/i;
+const DOC_RE = /\.(md|rst|txt|adoc)$|(^|\/)(docs?|documentation)\//i;
+const CFG_RE = /\.(json|ya?ml|toml|ini|cfg|xml|gradle|lock)$|(^|\/)(\.github\/|Dockerfile|Makefile)/i;
+const L = Math.log1p;
 
-/** Raw per-file statistics + the evidence behind them. */
+/** Every signal the model may use: [key, label, value(stats)]. model.json names the subset it was trained on. */
+export const FEATURE_DEFS = {
+  churn: ['commits touching the file', (s) => L(s.churn)],
+  size: ['file size', (s) => L(s.size / 40)],
+  lines: ['lines added + removed', (s) => L(s.lines)],
+  authors: ['different authors', (s) => s.authors],
+  minor: ['share of edits by non-main authors', (s) => s.minor],
+  partners: ['files it changes together with', (s) => L(s.partners)],
+  fixes: ['past bug-fix commits', (s) => L(s.fixes.length)],
+  recency: ['how recently it changed', (s) => s.recency],
+  rchurn: ['commits in the latest quarter of history', (s) => L(s.rchurn)],
+  rfix: ['bug fixes in the latest quarter of history', (s) => L(s.rfix)],
+  age: ['how long it has existed in the history', (s) => s.age],
+  pfix: ['bug fixes in files it changes together with', (s) => L(s.pfix)],
+  test: ['is a test file', (s) => s.test],
+  doc: ['is documentation', (s) => s.doc],
+  cfg: ['is a config file', (s) => s.cfg],
+  depth: ['folder depth', (s) => s.depth],
+  avgch: ['lines changed per commit', (s) => L(s.churn ? s.lines / s.churn : 0)],
+  fixratio: ['share of its commits that were bug fixes', (s) => (s.churn ? s.fixes.length / s.churn : 0)],
+  bigc: ['commits that touched >10 files at once', (s) => L(s.bigc)],
+  touched: ['changed at all in analysed history', (s) => (s.churn ? 1 : 0)],
+  lauthors: ['different authors (log)', (s) => L(s.authors)],
+};
+export const BASE_FEATURES = ['churn', 'size', 'lines', 'authors', 'minor', 'partners', 'fixes', 'recency'];
+export const featureList = (names) => names.map((k) => [k, FEATURE_DEFS[k][0]]);
+export const FEATURES = featureList(BASE_FEATURES);
+
+/** Raw per-file statistics + the evidence behind them. `ref` = time of the newest commit considered. */
 export function fileStats(paths, sizes, commits, ref) {
-  const st = new Map(paths.map((p) => [p, { churn: 0, lines: 0, authors: new Map(), partners: new Set(), fixes: [], last: 0 }]));
-  for (const c of commits) {
+  const cs = [...commits].sort((a, b) => a.date - b.date);
+  const st = new Map(paths.map((p) => [p, { churn: 0, lines: 0, authors: new Map(), partners: new Set(), fixes: [], last: 0, first: 0, rchurn: 0, rfix: 0, bigc: 0 }]));
+  const rcut = cs.length ? cs[Math.floor(cs.length * 0.75)].date : 0, fixedIn = new Map();
+  for (const c of cs) {
     const fx = isFix(c);
     const touched = c.files.filter((f) => st.has(f.path));
     for (const f of touched) {
       const s = st.get(f.path);
-      s.churn++; s.lines += f.ch || 0; s.last = Math.max(s.last, c.date);
+      s.churn++; s.lines += f.ch || 0; s.last = Math.max(s.last, c.date); if (!s.first) s.first = c.date;
       s.authors.set(c.author, (s.authors.get(c.author) || 0) + 1);
-      if (fx) s.fixes.push(c);
+      if (fx) { s.fixes.push(c); fixedIn.set(f.path, (fixedIn.get(f.path) || 0) + 1); }
+      if (c.date >= rcut) { s.rchurn++; if (fx) s.rfix++; }
+      if (touched.length > 10) s.bigc++;
       if (touched.length <= 25) for (const g of touched) if (g.path !== f.path) s.partners.add(g.path);
     }
   }
-  const first = Math.min(...commits.map((c) => c.date), ref);
-  const span = Math.max(1, ref - first);
+  const first = cs.length ? Math.min(cs[0].date, ref) : ref, span = Math.max(1, ref - first);
   return paths.map((p) => {
     const s = st.get(p), top = Math.max(0, ...s.authors.values());
+    let pfix = 0; for (const q of s.partners) pfix += fixedIn.get(q) || 0;
     return { path: p, churn: s.churn, size: sizes.get(p) || 0, lines: s.lines, authors: s.authors.size,
       minor: s.churn ? 1 - top / s.churn : 0, partners: s.partners.size, fixes: s.fixes, last: s.last,
-      recency: s.last ? 1 - (ref - s.last) / span : 0 };
+      recency: s.last ? 1 - (ref - s.last) / span : 0, age: s.first ? (ref - s.first) / span : 0,
+      rchurn: s.rchurn, rfix: s.rfix, bigc: s.bigc, pfix, test: TEST_RE.test(p) ? 1 : 0, doc: DOC_RE.test(p) ? 1 : 0,
+      cfg: CFG_RE.test(p) ? 1 : 0, depth: p.split('/').length };
   });
 }
-export const vector = (s) => [Math.log1p(s.churn), Math.log1p(s.size / 40), Math.log1p(s.lines), s.authors, s.minor, Math.log1p(s.partners), Math.log1p(s.fixes.length), s.recency];
+export const vector = (s, names = BASE_FEATURES) => names.map((k) => FEATURE_DEFS[k][1](s));
 
 export function labels(paths, commits) {
   const hit = new Set();
@@ -129,15 +157,18 @@ export function predictRisk(files, commits, pretrained) {
     return out;
   }
   const canEval = cs.length >= MIN_EVAL.commits && fixCount >= MIN_EVAL.fixes;
-  let model = pretrained && Array.isArray(pretrained.w) && pretrained.w.length === FEATURES.length ? { w: pretrained.w, b: pretrained.b } : null;
+  const pNames = pretrained?.features?.every((k) => FEATURE_DEFS[k]) ? pretrained.features : BASE_FEATURES;
+  let model = pretrained && Array.isArray(pretrained.w) && pretrained.w.length === pNames.length ? { w: pretrained.w, b: pretrained.b } : null;
+  const names = model ? pNames : BASE_FEATURES, feats = featureList(names), vec = (s) => vector(s, names);
+  const now = cs.length ? cs[cs.length - 1].date : Date.now();
   out.source = model ? 'pretrained' : 'repo';
 
   if (canEval) {
-    const Ste = fileStats(paths, sizes, P.AB, P.c75), Zte = zscore(Ste.map(vector)), yte = labels(paths, P.C);
+    const Ste = fileStats(paths, sizes, P.AB, P.c75), Zte = zscore(Ste.map(vec)), yte = labels(paths, P.C);
     if (!model) { // fit on A -> B, test on AB -> C
       const Str = fileStats(paths, sizes, P.A, P.c50), ytr = labels(paths, P.B);
       if (ytr.some(Boolean)) {
-        const m = trainLR(zscore(Str.map(vector)), ytr);
+        const m = trainLR(zscore(Str.map(vec)), ytr);
         out.eval = evalOn(m, Zte, yte, Ste);
         model = trainLR(Zte, yte); // final: use the most recent labelled window
       }
@@ -148,14 +179,14 @@ export function predictRisk(files, commits, pretrained) {
     out.reason = `Not enough bug-fix history to learn from (${fixCount} bug-fix commit${fixCount === 1 ? '' : 's'} in ${cs.length}). Add a trained model.json or analyse more history.`;
     return out;
   }
-  const S = fileStats(paths, sizes, cs, Date.now()), Z = zscore(S.map(vector));
+  const S = fileStats(paths, sizes, cs, now), Z = zscore(S.map(vec));
   out.risk = new Map(); out.stats = new Map(); out.contrib = new Map();
   S.forEach((s, i) => {
     out.risk.set(s.path, predict(model, Z[i]));
     out.stats.set(s.path, s);
-    out.contrib.set(s.path, FEATURES.map(([k, label], j) => ({ key: k, label, z: Z[i][j], c: Z[i][j] * model.w[j] })).sort((a, b) => Math.abs(b.c) - Math.abs(a.c)));
+    out.contrib.set(s.path, feats.map(([k, label], j) => ({ key: k, label, z: Z[i][j], c: Z[i][j] * model.w[j] })).sort((a, b) => Math.abs(b.c) - Math.abs(a.c)));
   });
-  out.weights = FEATURES.map(([k, label], j) => [label, model.w[j]]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
+  out.weights = feats.map(([k, label], j) => [label, model.w[j]]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   out.ok = true;
   return out;
 }
@@ -177,6 +208,19 @@ export function describe(key, s) {
     case 'minor': return `${Math.round(s.minor * 100)}% of edits by non-main authors`;
     case 'partners': return `changes with ${pl(s.partners, 'other file')}`;
     case 'fixes': return pl(s.fixes.length, 'bug-fix commit');
+    case 'rchurn': return `${pl(s.rchurn, 'commit')} in the latest quarter of history`;
+    case 'rfix': return `${pl(s.rfix, 'bug fix')} in the latest quarter of history`;
+    case 'age': return s.first || s.last ? `in history for ${Math.round(s.age * 100)}% of the analysed period` : 'not changed in analysed history';
+    case 'pfix': return `${pl(s.pfix, 'bug fix')} in files it changes together with`;
+    case 'test': return s.test ? 'is a test file' : 'is not a test file';
+    case 'doc': return s.doc ? 'is documentation' : 'is not documentation';
+    case 'cfg': return s.cfg ? 'is a config file' : 'is not a config file';
+    case 'depth': return `${s.depth} folder level${s.depth === 1 ? '' : 's'} deep`;
+    case 'avgch': return `${s.churn ? Math.round(s.lines / s.churn) : 0} lines changed per commit`;
+    case 'fixratio': return `${s.churn ? Math.round((s.fixes.length / s.churn) * 100) : 0}% of its commits were bug fixes`;
+    case 'bigc': return `${pl(s.bigc, 'large commit')} (>10 files)`;
+    case 'touched': return s.churn ? 'changed in analysed history' : 'not changed in analysed history';
+    case 'lauthors': return pl(s.authors, 'author');
     case 'recency': return s.last ? `last changed ${Math.max(0, Math.round((Date.now() - s.last) / 86400000))} days ago` : 'not changed in analysed history';
   }
 }
