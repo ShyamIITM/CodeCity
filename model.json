@@ -1,5 +1,5 @@
 {
- "version": 1,
+ "version": 3,
  "date": "2026-12-05",
  "features": [
   "churn",
@@ -9,300 +9,507 @@
   "minor",
   "partners",
   "fixes",
-  "recency"
+  "recency",
+  "loc",
+  "branches",
+  "perFunc",
+  "longest",
+  "commentRatio",
+  "fanOut",
+  "issues",
+  "fanIn",
+  "hasTest",
+  "isCode"
  ],
  "w": [
+  0.118,
+  0.53,
+  0.053,
+  0.023,
+  0.032,
+  0.108,
+  0.159,
+  0.077,
+  0.217,
+  0.118,
+  -0.027,
+  0.149,
+  0.019,
+  0.074,
   -0.009,
-  0.573,
-  -0.02,
-  0.061,
-  0.093,
-  0.17,
-  0.225,
-  -0.023
+  0.082,
+  0.07,
+  0.248
  ],
- "b": -0.249,
- "repos": 30,
- "commits": 40730,
- "files": 16246,
+ "b": -0.739,
+ "repos": 83,
+ "snapshots": 924,
+ "files": 569383,
+ "commits": 123035,
+ "labels": {
+  "confirmedRepos": 0,
+  "rule": "Bug-fix commit = message says fix/bug/crash/… and is not cosmetic (typo, lint, format, docs-only, tests-only); plus commits referencing a GitHub issue/PR labelled as a bug."
+ },
+ "eval": {
+  "clean300": {
+   "repos": 81,
+   "auc": 0.856,
+   "baseAuc": 0.793,
+   "p10": 0.444,
+   "baseP10": 0.355,
+   "beatsBaseline": 76
+  },
+  "conf300": null,
+  "kw300": {
+   "repos": 81,
+   "auc": 0.828,
+   "baseAuc": 0.784,
+   "p10": 0.489,
+   "baseP10": 0.47,
+   "beatsBaseline": 67
+  },
+  "clean100": {
+   "repos": 83,
+   "auc": 0.85,
+   "baseAuc": 0.734,
+   "p10": 0.419,
+   "baseP10": 0.339,
+   "beatsBaseline": 81
+  },
+  "conf100": null,
+  "kw100": {
+   "repos": 83,
+   "auc": 0.822,
+   "baseAuc": 0.721,
+   "p10": 0.463,
+   "baseP10": 0.441,
+   "beatsBaseline": 78
+  }
+ },
  "loro": {
-  "auc": 0.8,
-  "baseAuc": 0.704,
-  "p10": 0.843,
-  "baseP10": 0.757,
-  "beatsBaseline": 29,
+  "repos": 81,
+  "auc": 0.856,
+  "baseAuc": 0.793,
+  "p10": 0.444,
+  "baseP10": 0.355,
+  "beatsBaseline": 76,
   "perRepo": [
    {
     "repo": "expressjs/express",
-    "commits": 1499,
-    "files": 216,
-    "auc": 0.903,
-    "baseAuc": 0.878,
-    "p10": 1,
-    "baseP10": 1
-   },
-   {
-    "repo": "expressjs/morgan",
-    "commits": 412,
-    "files": 18,
-    "auc": 1,
-    "baseAuc": 0.777,
-    "p10": 0.5,
-    "baseP10": 0.4
-   },
-   {
-    "repo": "axios/axios",
-    "commits": 1489,
-    "files": 508,
-    "auc": 0.693,
-    "baseAuc": 0.512,
-    "p10": 1,
-    "baseP10": 0.9
-   },
-   {
-    "repo": "chalk/chalk",
-    "commits": 359,
-    "files": 26,
-    "auc": 0.744,
-    "baseAuc": 0.481,
-    "p10": 0.6,
-    "baseP10": 0.5
-   },
-   {
-    "repo": "sindresorhus/got",
-    "commits": 1500,
-    "files": 225,
-    "auc": 0.868,
-    "baseAuc": 0.781,
-    "p10": 1,
-    "baseP10": 1
-   },
-   {
-    "repo": "lodash/lodash",
-    "commits": 1499,
-    "files": 64,
-    "auc": 0.771,
-    "baseAuc": 0.765,
-    "p10": 0.6,
-    "baseP10": 0.7
-   },
-   {
-    "repo": "moment/moment",
-    "commits": 1489,
-    "files": 677,
-    "auc": 0.754,
-    "baseAuc": 0.642,
-    "p10": 0.7,
-    "baseP10": 0.6
-   },
-   {
-    "repo": "vuejs/vuex",
-    "commits": 1123,
-    "files": 222,
-    "auc": 0.827,
-    "baseAuc": 0.636,
-    "p10": 1,
-    "baseP10": 0.9
-   },
-   {
-    "repo": "pallets/flask",
-    "commits": 1496,
-    "files": 227,
-    "auc": 0.797,
-    "baseAuc": 0.78,
-    "p10": 0.9,
-    "baseP10": 1
-   },
-   {
-    "repo": "pallets/click",
-    "commits": 1473,
-    "files": 173,
-    "auc": 0.824,
-    "baseAuc": 0.645,
-    "p10": 0.9,
-    "baseP10": 0.9
-   },
-   {
-    "repo": "psf/requests",
-    "commits": 1478,
-    "files": 124,
-    "auc": 0.822,
-    "baseAuc": 0.645,
-    "p10": 0.8,
-    "baseP10": 0.8
+    "auc": 0.845,
+    "baseAuc": 0.792
    },
    {
     "repo": "tiangolo/fastapi",
-    "commits": 1500,
-    "files": 3043,
-    "auc": 0.757,
-    "baseAuc": 0.468,
-    "p10": 0.2,
-    "baseP10": 0.2
-   },
-   {
-    "repo": "encode/httpx",
-    "commits": 1485,
-    "files": 115,
-    "auc": 0.77,
-    "baseAuc": 0.653,
-    "p10": 0.8,
-    "baseP10": 0.7
-   },
-   {
-    "repo": "python-poetry/poetry",
-    "commits": 1499,
-    "files": 1000,
-    "auc": 0.853,
-    "baseAuc": 0.818,
-    "p10": 1,
-    "baseP10": 0.9
-   },
-   {
-    "repo": "spf13/cobra",
-    "commits": 987,
-    "files": 65,
-    "auc": 0.802,
-    "baseAuc": 0.711,
-    "p10": 0.6,
-    "baseP10": 0.5
-   },
-   {
-    "repo": "gin-gonic/gin",
-    "commits": 1496,
-    "files": 130,
-    "auc": 0.831,
-    "baseAuc": 0.815,
-    "p10": 1,
-    "baseP10": 0.9
-   },
-   {
-    "repo": "sirupsen/logrus",
-    "commits": 1010,
-    "files": 64,
-    "auc": 0.653,
-    "baseAuc": 0.81,
-    "p10": 1,
-    "baseP10": 1
-   },
-   {
-    "repo": "junegunn/fzf",
-    "commits": 1500,
-    "files": 162,
-    "auc": 0.804,
-    "baseAuc": 0.737,
-    "p10": 0.9,
-    "baseP10": 0.7
-   },
-   {
-    "repo": "BurntSushi/ripgrep",
-    "commits": 1495,
-    "files": 229,
-    "auc": 0.907,
-    "baseAuc": 0.828,
-    "p10": 0.9,
-    "baseP10": 0.5
-   },
-   {
-    "repo": "serde-rs/json",
-    "commits": 1498,
-    "files": 93,
-    "auc": 0.873,
-    "baseAuc": 0.782,
-    "p10": 1,
-    "baseP10": 1
-   },
-   {
-    "repo": "sharkdp/bat",
-    "commits": 1493,
-    "files": 1015,
-    "auc": 0.756,
-    "baseAuc": 0.733,
-    "p10": 0.9,
-    "baseP10": 0.9
+    "auc": 0.919,
+    "baseAuc": 0.771
    },
    {
     "repo": "square/okhttp",
-    "commits": 1498,
-    "files": 838,
-    "auc": 0.74,
-    "baseAuc": 0.639,
-    "p10": 0.7,
-    "baseP10": 0.6
+    "auc": 0.754,
+    "baseAuc": 0.71
+   },
+   {
+    "repo": "webpack/webpack-dev-server",
+    "auc": 0.832,
+    "baseAuc": 0.794
+   },
+   {
+    "repo": "immerjs/immer",
+    "auc": 0.863,
+    "baseAuc": 0.843
+   },
+   {
+    "repo": "celery/celery",
+    "auc": 0.881,
+    "baseAuc": 0.793
+   },
+   {
+    "repo": "cli/cli",
+    "auc": 0.793,
+    "baseAuc": 0.668
+   },
+   {
+    "repo": "square/retrofit",
+    "auc": 0.869,
+    "baseAuc": 0.871
+   },
+   {
+    "repo": "tmux/tmux",
+    "auc": 0.85,
+    "baseAuc": 0.755
+   },
+   {
+    "repo": "axios/axios",
+    "auc": 0.825,
+    "baseAuc": 0.771
+   },
+   {
+    "repo": "encode/httpx",
+    "auc": 0.743,
+    "baseAuc": 0.686
    },
    {
     "repo": "google/gson",
-    "commits": 1497,
-    "files": 319,
-    "auc": 0.78,
-    "baseAuc": 0.732,
-    "p10": 1,
-    "baseP10": 1
+    "auc": 0.734,
+    "baseAuc": 0.652
+   },
+   {
+    "repo": "eslint/eslint",
+    "auc": 0.872,
+    "baseAuc": 0.722
+   },
+   {
+    "repo": "reduxjs/redux",
+    "auc": 0.847,
+    "baseAuc": 0.805
+   },
+   {
+    "repo": "sqlalchemy/sqlalchemy",
+    "auc": 0.792,
+    "baseAuc": 0.762
+   },
+   {
+    "repo": "gohugoio/hugo",
+    "auc": 0.885,
+    "baseAuc": 0.789
+   },
+   {
+    "repo": "ReactiveX/RxJava",
+    "auc": 0.743,
+    "baseAuc": 0.625
+   },
+   {
+    "repo": "neovim/neovim",
+    "auc": 0.904,
+    "baseAuc": 0.797
+   },
+   {
+    "repo": "chalk/chalk",
+    "auc": 0.814,
+    "baseAuc": 0.752
+   },
+   {
+    "repo": "python-poetry/poetry",
+    "auc": 0.901,
+    "baseAuc": 0.838
    },
    {
     "repo": "jekyll/jekyll",
-    "commits": 1493,
-    "files": 795,
-    "auc": 0.848,
-    "baseAuc": 0.824,
-    "p10": 0.6,
-    "baseP10": 0.5
+    "auc": 0.873,
+    "baseAuc": 0.714
+   },
+   {
+    "repo": "mochajs/mocha",
+    "auc": 0.874,
+    "baseAuc": 0.807
+   },
+   {
+    "repo": "pmndrs/zustand",
+    "auc": 0.936,
+    "baseAuc": 0.847
+   },
+   {
+    "repo": "scrapy/scrapy",
+    "auc": 0.828,
+    "baseAuc": 0.818
+   },
+   {
+    "repo": "caddyserver/caddy",
+    "auc": 0.854,
+    "baseAuc": 0.808
+   },
+   {
+    "repo": "Alamofire/Alamofire",
+    "auc": 0.878,
+    "baseAuc": 0.796
+   },
+   {
+    "repo": "git/git",
+    "auc": 0.88,
+    "baseAuc": 0.74
+   },
+   {
+    "repo": "sindresorhus/got",
+    "auc": 0.845,
+    "baseAuc": 0.818
+   },
+   {
+    "repo": "spf13/cobra",
+    "auc": 0.873,
+    "baseAuc": 0.839
    },
    {
     "repo": "rails/thor",
-    "commits": 1496,
-    "files": 121,
-    "auc": 0.738,
-    "baseAuc": 0.711,
-    "p10": 0.9,
-    "baseP10": 0.8
+    "auc": 0.825,
+    "baseAuc": 0.82
+   },
+   {
+    "repo": "socketio/socket.io",
+    "auc": 0.843,
+    "baseAuc": 0.836
+   },
+   {
+    "repo": "mrdoob/three.js",
+    "auc": 0.897,
+    "baseAuc": 0.778
+   },
+   {
+    "repo": "httpie/cli",
+    "auc": 0.725,
+    "baseAuc": 0.737
+   },
+   {
+    "repo": "etcd-io/etcd",
+    "auc": 0.832,
+    "baseAuc": 0.668
+   },
+   {
+    "repo": "flutter/packages",
+    "auc": 0.963,
+    "baseAuc": 0.955
+   },
+   {
+    "repo": "lodash/lodash",
+    "auc": 0.87,
+    "baseAuc": 0.85
+   },
+   {
+    "repo": "gin-gonic/gin",
+    "auc": 0.814,
+    "baseAuc": 0.809
    },
    {
     "repo": "laravel/framework",
-    "commits": 1497,
-    "files": 3511,
-    "auc": 0.816,
-    "baseAuc": 0.701,
-    "p10": 0.9,
-    "baseP10": 0.4
+    "auc": 0.858,
+    "baseAuc": 0.711
+   },
+   {
+    "repo": "koajs/koa",
+    "auc": 0.684,
+    "baseAuc": 0.642
+   },
+   {
+    "repo": "d3/d3-scale",
+    "auc": 0.865,
+    "baseAuc": 0.809
+   },
+   {
+    "repo": "ansible/ansible",
+    "auc": 0.876,
+    "baseAuc": 0.796
+   },
+   {
+    "repo": "tokio-rs/tokio",
+    "auc": 0.71,
+    "baseAuc": 0.679
+   },
+   {
+    "repo": "rails/rails",
+    "auc": 0.88,
+    "baseAuc": 0.778
+   },
+   {
+    "repo": "moment/moment",
+    "auc": 0.651,
+    "baseAuc": 0.623
+   },
+   {
+    "repo": "sirupsen/logrus",
+    "auc": 0.653,
+    "baseAuc": 0.68
    },
    {
     "repo": "guzzle/guzzle",
-    "commits": 1497,
-    "files": 187,
-    "auc": 0.877,
-    "baseAuc": 0.759,
-    "p10": 1,
-    "baseP10": 1
+    "auc": 0.834,
+    "baseAuc": 0.828
+   },
+   {
+    "repo": "fastify/fastify",
+    "auc": 0.837,
+    "baseAuc": 0.783
+   },
+   {
+    "repo": "Leaflet/Leaflet",
+    "auc": 0.936,
+    "baseAuc": 0.867
+   },
+   {
+    "repo": "pypa/pip",
+    "auc": 0.885,
+    "baseAuc": 0.815
+   },
+   {
+    "repo": "rust-lang/cargo",
+    "auc": 0.952,
+    "baseAuc": 0.842
+   },
+   {
+    "repo": "sinatra/sinatra",
+    "auc": 0.838,
+    "baseAuc": 0.825
+   },
+   {
+    "repo": "vuejs/vuex",
+    "auc": 0.929,
+    "baseAuc": 0.896
+   },
+   {
+    "repo": "junegunn/fzf",
+    "auc": 0.867,
+    "baseAuc": 0.843
    },
    {
     "repo": "jqlang/jq",
-    "commits": 1498,
-    "files": 397,
-    "auc": 0.574,
-    "baseAuc": 0.447,
-    "p10": 1,
-    "baseP10": 0.9
+    "auc": 0.895,
+    "baseAuc": 0.81
+   },
+   {
+    "repo": "nestjs/nest",
+    "auc": 0.923,
+    "baseAuc": 0.786
+   },
+   {
+    "repo": "pandas-dev/pandas",
+    "auc": 0.881,
+    "baseAuc": 0.772
+   },
+   {
+    "repo": "streamlit/streamlit",
+    "auc": 0.817,
+    "baseAuc": 0.746
+   },
+   {
+    "repo": "alacritty/alacritty",
+    "auc": 0.908,
+    "baseAuc": 0.858
+   },
+   {
+    "repo": "composer/composer",
+    "auc": 0.875,
+    "baseAuc": 0.801
+   },
+   {
+    "repo": "pallets/flask",
+    "auc": 0.935,
+    "baseAuc": 0.923
+   },
+   {
+    "repo": "BurntSushi/ripgrep",
+    "auc": 0.896,
+    "baseAuc": 0.803
    },
    {
     "repo": "redis/hiredis",
-    "commits": 975,
-    "files": 78,
-    "auc": 0.721,
-    "baseAuc": 0.661,
-    "p10": 0.9,
-    "baseP10": 0.9
+    "auc": 0.889,
+    "baseAuc": 0.89
+   },
+   {
+    "repo": "vitejs/vite",
+    "auc": 0.931,
+    "baseAuc": 0.839
+   },
+   {
+    "repo": "scikit-learn/scikit-learn",
+    "auc": 0.865,
+    "baseAuc": 0.761
+   },
+   {
+    "repo": "kubernetes/kubectl",
+    "auc": 0.882,
+    "baseAuc": 0.811
+   },
+   {
+    "repo": "clap-rs/clap",
+    "auc": 0.799,
+    "baseAuc": 0.723
+   },
+   {
+    "repo": "dotnet/efcore",
+    "auc": 0.828,
+    "baseAuc": 0.653
+   },
+   {
+    "repo": "pallets/click",
+    "auc": 0.868,
+    "baseAuc": 0.868
+   },
+   {
+    "repo": "serde-rs/json",
+    "auc": 0.832,
+    "baseAuc": 0.836
    },
    {
     "repo": "nlohmann/json",
-    "commits": 1499,
-    "files": 1604,
-    "auc": 0.891,
-    "baseAuc": 0.758,
-    "p10": 1,
-    "baseP10": 0.6
+    "auc": 0.915,
+    "baseAuc": 0.896
+   },
+   {
+    "repo": "yargs/yargs",
+    "auc": 0.895,
+    "baseAuc": 0.851
+   },
+   {
+    "repo": "psf/black",
+    "auc": 0.927,
+    "baseAuc": 0.882
+   },
+   {
+    "repo": "prometheus/prometheus",
+    "auc": 0.883,
+    "baseAuc": 0.796
+   },
+   {
+    "repo": "apache/commons-lang",
+    "auc": 0.89,
+    "baseAuc": 0.775
+   },
+   {
+    "repo": "JamesNK/Newtonsoft.Json",
+    "auc": 0.904,
+    "baseAuc": 0.893
+   },
+   {
+    "repo": "psf/requests",
+    "auc": 0.875,
+    "baseAuc": 0.813
+   },
+   {
+    "repo": "sharkdp/bat",
+    "auc": 0.935,
+    "baseAuc": 0.885
+   },
+   {
+    "repo": "facebook/jest",
+    "auc": 0.842,
+    "baseAuc": 0.788
+   },
+   {
+    "repo": "date-fns/date-fns",
+    "auc": 0.76,
+    "baseAuc": 0.661
+   },
+   {
+    "repo": "pytest-dev/pytest",
+    "auc": 0.941,
+    "baseAuc": 0.847
+   },
+   {
+    "repo": "hashicorp/terraform",
+    "auc": 0.918,
+    "baseAuc": 0.811
+   },
+   {
+    "repo": "google/guava",
+    "auc": 0.802,
+    "baseAuc": 0.759
+   },
+   {
+    "repo": "curl/curl",
+    "auc": 0.951,
+    "baseAuc": 0.837
    }
   ]
  },
- "method": "Logistic regression (L2, class-balanced) on 8 git-history features, z-scored per repo. Label: file touched by a bug-fix commit in the newest 25% of history; features from the older 75%. Validated leave-one-repo-out."
+ "method": "Logistic regression (L2, class-balanced) on 18 signals from git history and the code itself, z-scored per snapshot. Each snapshot: the last 300 (or 100) commits -> which files got a bug-fix commit in the NEXT 100 commits. Grouped 10-fold cross-validation by repository: each repo is scored by a model that never saw it."
 }
