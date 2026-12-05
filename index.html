@@ -15,10 +15,10 @@
   </div>
 
   <form id="form" class="repo-bar">
-    <input id="repo" placeholder="github.com/owner/repo" autocomplete="off" spellcheck="false">
+    <input id="repo" placeholder="Paste a GitHub link — e.g. github.com/facebook/react" autocomplete="off" spellcheck="false">
     <span class="sep"></span>
     <input id="path" placeholder="sub-folder" autocomplete="off" spellcheck="false">
-    <button type="submit" class="btn primary">Build city</button>
+    <button type="submit" id="build" class="btn primary">Build city</button>
   </form>
 
   <div class="top-right">
@@ -31,11 +31,17 @@
       <option value="demo">Offline demo</option>
     </select>
     <details id="settings">
-      <summary class="btn icon" title="GitHub token">⚙</summary>
+      <summary class="btn icon" id="settingsBtn" title="GitHub token (needed for private repos)">⚙</summary>
       <div class="pop">
-        <label class="lbl">GitHub token <span class="muted">(optional)</span></label>
-        <input id="token" type="password" placeholder="ghp_…" autocomplete="off">
-        <p class="muted">Raises the API limit from 60 to 5,000 requests/hour so more history is analysed (40 → 300 commits). A token with no scopes is enough. Kept only for this browser tab.</p>
+        <label class="lbl">GitHub token</label>
+        <input id="token" type="password" placeholder="github_pat_… or ghp_…" autocomplete="off" spellcheck="false">
+        <ul class="steps muted">
+          <li><b>Private repos:</b> required. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a fine-grained token ↗</a>, choose <i>Only select repositories</i>, pick your repo, and set <i>Contents</i> and <i>Metadata</i> to <b>Read-only</b>.</li>
+          <li><b>Public repos:</b> optional. Raises GitHub's limit from 60 to 5,000 requests/hour (300 commits analysed instead of 40).</li>
+          <li>The token goes only to api.github.com, straight from your browser. CodeCity has no server.</li>
+        </ul>
+        <label class="remember"><input type="checkbox" id="remember"> Remember on this device</label>
+        <div class="grid2"><button type="button" id="tokenGo" class="btn primary">Save &amp; load</button><button type="button" id="clearToken" class="btn">Clear</button></div>
       </div>
     </details>
   </div>
@@ -68,6 +74,27 @@
     <div id="status" class="glass pill">Loading…</div>
     <div id="focusBar" class="glass" hidden><span id="focusLabel"></span><button id="clearFocus" class="btn sm">Clear</button></div>
     <div id="legend" class="glass"></div>
+
+    <div id="loader" class="overlay" hidden>
+      <div class="card glass">
+        <div class="spinner"></div>
+        <div id="loaderMsg">Loading…</div>
+        <div class="prog"><i id="loaderBar"></i></div>
+        <p class="muted">Reading files and commit history straight from GitHub. Larger repos take 10–30 seconds.</p>
+      </div>
+    </div>
+    <div id="errorCard" class="overlay" hidden>
+      <div class="card glass">
+        <div class="err-icon">!</div>
+        <div id="errTitle" class="err-title"></div>
+        <p id="errDetail" class="muted"></p>
+        <div class="err-actions">
+          <button id="errToken" class="btn primary">Add a GitHub token</button>
+          <button id="errRetry" class="btn">Try again</button>
+          <button id="errDemo" class="btn">Open the demo</button>
+        </div>
+      </div>
+    </div>
 
     <div id="timebar" class="glass">
       <button id="play" class="btn icon" title="Replay history">▶</button>

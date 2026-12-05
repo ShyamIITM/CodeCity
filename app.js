@@ -9,24 +9,51 @@ const DAY = 86400000;
 // ---------------------------------------------------------------- data fetch
 const MAX_COMMITS_ANON = 40, MAX_COMMITS_TOKEN = 300;
 
-function parseRepo(s) {
-  s = s.trim().replace(/\.git$/, '').replace(/\/$/, '');
-  const m = s.match(/github\.com\/([^/]+)\/([^/#?]+)/) || s.match(/^([\w.-]+)\/([\w.-]+)$/);
-  if (!m) throw new Error('Could not read a GitHub owner/repo from that input.');
-  return { owner: m[1], repo: m[2] };
+/** Accepts: owner/repo · github.com/owner/repo · https://github.com/owner/repo(.git) ·
+ *  …/tree/<branch>/<sub/folder> · …/blob/<branch>/<file> · git@github.com:owner/repo.git */
+export function parseRepo(input) {
+  let s = String(input || '').trim().replace(/[?#].*$/, '').replace(/\/+$/, '');
+  if (!s) throw new UserError('Paste a GitHub repository link first', 'Example: https://github.com/facebook/react');
+  s = s.replace(/^git@github\.com:/i, 'github.com/').replace(/^(https?:\/\/)?(www\.)?/i, '');
+  let parts;
+  if (/^github\.com\//i.test(s)) parts = s.split('/').slice(1);
+  else if (/^[\w.-]+\/[\w.-]+(\/|$)/.test(s) && !/\.(com|org|io|net)\//i.test(s)) parts = s.split('/');
+  else throw new UserError('That doesn’t look like a GitHub link', 'Use a link like https://github.com/owner/repo (GitLab and Bitbucket aren’t supported yet).');
+  const [owner, rawRepo, kind, ...rest] = parts;
+  if (!owner || !rawRepo) throw new UserError('The link is missing the repository name', 'It should look like github.com/owner/repo.');
+  const repo = rawRepo.replace(/\.git$/i, '');
+  const out = { owner, repo };
+  if ((kind === 'tree' || kind === 'blob') && rest.length) {
+    out.branch = rest[0];
+    const sub = rest.slice(1);
+    if (kind === 'blob') sub.pop();
+    out.path = sub.join('/');
+  }
+  return out;
 }
+
+class UserError extends Error { constructor(title, detail) { super(title); this.title = title; this.detail = detail; } }
 
 async function gh(url, token) {
   const headers = { Accept: 'application/vnd.github+json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const r = await fetch('https://api.github.com' + url, { headers });
-  if (!r.ok) {
-    let msg = `${r.status} ${r.statusText}`;
-    try { msg = (await r.json()).message || msg; } catch {}
-    if (r.status === 403 || r.status === 429) msg += ' — rate limited? Add a GitHub token (no scopes needed for public repos).';
-    throw new Error(msg);
+  let r;
+  try { r = await fetch('https://api.github.com' + url, { headers }); }
+  catch { throw new UserError('Couldn’t reach GitHub', 'Check your internet connection. Some ad-blockers or office networks block api.github.com.'); }
+  if (r.ok) return r.json();
+  let msg = ''; try { msg = (await r.json()).message || ''; } catch {}
+  const remaining = r.headers.get('x-ratelimit-remaining'), reset = +r.headers.get('x-ratelimit-reset');
+  if ((r.status === 403 || r.status === 429) && (remaining === '0' || /rate limit/i.test(msg))) {
+    const at = reset ? new Date(reset * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'within the hour';
+    throw new UserError('GitHub’s request limit was reached', `Without a token GitHub allows 60 requests per hour (resets at ${at}). Click ⚙ and paste a free GitHub token to get 5,000/hour.`, 'token');
   }
-  return r.json();
+  if (r.status === 401) throw new UserError('Your GitHub token was rejected', 'It may be expired or mistyped. Click ⚙ to fix or clear it.', 'token');
+  if (r.status === 404) throw new UserError(token ? 'Repository not found' : 'Repository not found — is it private?', token
+    ? 'Check the link for typos. For a private repo, your token must have read access to it (fine-grained token: Contents + Metadata = Read-only, with this repo selected; classic token: the "repo" scope).'
+    : 'Private repositories need a GitHub token so CodeCity can read them. Click "Add a GitHub token" below — it takes a minute. If the repo is public, check the link for typos.', 'token');
+  if (r.status === 409) throw new UserError('This repository is empty', 'There are no commits to analyse yet.');
+  if (r.status === 451) throw new UserError('Repository unavailable', 'GitHub has blocked access to this repository.');
+  throw new UserError(`GitHub returned an error (${r.status})`, msg || 'Please try again in a moment.');
 }
 
 async function pool(items, n, fn) {
@@ -37,44 +64,49 @@ async function pool(items, n, fn) {
   return out;
 }
 
-async function loadRepo({ owner, repo }, path, token, status) {
-  const key = `cc2:${owner}/${repo}:${path}`;
+async function loadRepo({ owner, repo, branch: wantBranch }, path, token, progress) {
+  const key = `cc3:${owner}/${repo}:${wantBranch || ''}:${path}:${token ? 'T' : 'A'}`.toLowerCase();
   const cached = JSON.parse(localStorage.getItem(key) || 'null');
-  if (cached && Date.now() - cached.at < DAY) { status('Loaded from cache (<24h old).'); return cached.data; }
+  if (cached && Date.now() - cached.at < DAY) { progress('Loaded from cache', 1); return cached.data; }
 
-  status('Reading repository info…');
+  progress(`Connecting to ${owner}/${repo}…`, 0.02);
   const info = await gh(`/repos/${owner}/${repo}`, token);
-  const branch = info.default_branch;
-  status(`Reading file tree of ${branch}…`);
-  const tree = await gh(`/repos/${owner}/${repo}/git/trees/${branch}?recursive=1`, token);
+  const name = info.full_name || `${owner}/${repo}`;
+  const branch = wantBranch || info.default_branch;
+  progress(`Reading the file tree of ${branch}…`, 0.06);
+  let tree;
+  try { tree = await gh(`/repos/${name}/git/trees/${encodeURIComponent(branch)}?recursive=1`, token); }
+  catch (e) { if (e.title === 'Repository not found') throw new UserError(`Branch "${branch}" not found`, `The repository exists, but it has no branch called "${branch}".`); throw e; }
   const prefix = path ? path.replace(/^\/|\/$/g, '') + '/' : '';
-  const files = tree.tree.filter((t) => t.type === 'blob' && t.path.startsWith(prefix))
-    .map((t) => ({ path: t.path, size: t.size || 0 }));
-  if (!files.length) throw new Error(`No files found under "${prefix || '/'}".`);
+  const files = tree.tree.filter((t) => t.type === 'blob' && t.path.startsWith(prefix)).map((t) => ({ path: t.path, size: t.size || 0 }));
+  if (!files.length) throw new UserError(prefix ? `No files in "${prefix}"` : 'No files found', prefix ? 'Check the sub-folder name (it is case-sensitive), or leave it empty.' : 'The repository appears to be empty.');
 
   const max = token ? MAX_COMMITS_TOKEN : MAX_COMMITS_ANON;
   const list = [];
   for (let page = 1; list.length < max; page++) {
-    status(`Listing commits (${list.length})…`);
-    const q = `per_page=100&page=${page}&sha=${branch}` + (prefix ? `&path=${encodeURIComponent(prefix.slice(0, -1))}` : '');
-    const batch = await gh(`/repos/${owner}/${repo}/commits?${q}`, token);
+    progress(`Listing commits (${list.length})…`, 0.1);
+    const q = `per_page=100&page=${page}&sha=${encodeURIComponent(branch)}` + (prefix ? `&path=${encodeURIComponent(prefix.slice(0, -1))}` : '');
+    const batch = await gh(`/repos/${name}/commits?${q}`, token);
     list.push(...batch);
     if (batch.length < 100) break;
   }
   const shas = list.slice(0, max);
-  let done = 0;
-  const commits = await pool(shas, 6, async (c) => {
-    const d = await gh(`/repos/${owner}/${repo}/commits/${c.sha}`, token);
-    status(`Analysing commits ${++done}/${shas.length}…`);
-    return {
-      sha: c.sha.slice(0, 7),
-      author: d.author?.login || d.commit.author.name,
-      date: Date.parse(d.commit.author.date),
-      msg: d.commit.message.split('\n')[0].slice(0, 100),
-      files: (d.files || []).map((f) => ({ path: f.filename, ch: f.changes || 0, st: f.status })),
-    };
-  });
-  const data = { name: `${owner}/${repo}`, branch, prefix, files, commits, truncated: !!tree.truncated };
+  if (!shas.length) throw new UserError('No commits found', prefix ? `Nothing was ever committed under "${prefix}".` : 'This branch has no commits.');
+  let done = 0, limited = null;
+  const commits = (await pool(shas, 6, async (c) => {
+    if (limited) return null;
+    try {
+      const d = await gh(`/repos/${name}/commits/${c.sha}`, token);
+      progress(`Analysing commit ${++done} of ${shas.length}…`, 0.12 + 0.86 * (done / shas.length));
+      return {
+        sha: c.sha.slice(0, 7), author: d.author?.login || d.commit.author.name,
+        date: Date.parse(d.commit.author.date), msg: d.commit.message.split('\n')[0].slice(0, 100),
+        files: (d.files || []).map((f) => ({ path: f.filename, ch: f.changes || 0, st: f.status })),
+      };
+    } catch (e) { if (/limit/.test(e.title)) limited = e; return null; }
+  })).filter(Boolean);
+  if (!commits.length) throw limited || new UserError('Couldn’t read any commits', 'Please try again in a moment.');
+  const data = { name, branch, prefix, files, commits, truncated: !!tree.truncated, partial: !!limited };
   try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), data })); } catch {}
   return data;
 }
@@ -583,7 +615,7 @@ $('prGo').onclick = async () => {
     if (num) {
       if (state.data.name.startsWith('demo/')) throw new Error('PR lookup needs a real GitHub repo — in the demo, paste file paths instead.');
       $('prOut').innerHTML = '<em>Fetching pull request…</em>';
-      const token = sessionStorage.getItem('cc:token') || '';
+      const token = getToken();
       const pr = await gh(`/repos/${state.data.name}/pulls/${num[1]}`, token);
       const files = []; for (let pg = 1; pg <= 10; pg++) { const b = await gh(`/repos/${state.data.name}/pulls/${num[1]}/files?per_page=100&page=${pg}`, token); files.push(...b); if (b.length < 100) break; }
       runImpact(files.map((f) => f.filename), pr, `PR #${pr.number}: ${pr.title}`);
@@ -642,7 +674,10 @@ async function openCode(path) {
     if (state.data.name.startsWith('demo/')) text = demoSource(path);
     else if (f.size > 600000) throw new Error('File too large to preview (>600 KB).');
     else {
-      const r = await fetch(`https://raw.githubusercontent.com/${state.data.name}/${state.data.branch}/${path.split('/').map(encodeURIComponent).join('/')}`);
+      const token = getToken(), enc = path.split('/').map(encodeURIComponent).join('/');
+      const r = token
+        ? await fetch(`https://api.github.com/repos/${state.data.name}/contents/${enc}?ref=${encodeURIComponent(state.data.branch)}`, { headers: { Accept: 'application/vnd.github.raw', Authorization: `Bearer ${token}` } })
+        : await fetch(`https://raw.githubusercontent.com/${state.data.name}/${state.data.branch}/${enc}`);
       if (!r.ok) throw new Error(`Could not load file (${r.status}).`);
       text = await r.text();
     }
@@ -678,7 +713,9 @@ function demoSource(path) {
 // search
 $('search').onkeydown = (e) => {
   if (e.key !== 'Enter' || !state) return;
-  const q = $('search').value.trim().toLowerCase(); if (!q) return;
+  const raw = $('search').value.trim();
+  if (/github\.com[/:]|^https?:\/\//i.test(raw)) { $('search').value = ''; $('repo').value = raw; $('path').value = ''; return run(raw, ''); }
+  const q = raw.toLowerCase(); if (!q) return;
   const hit = state.analysis.files.find((f) => f.path.toLowerCase() === q) || state.analysis.files.find((f) => f.path.toLowerCase().includes(q));
   if (hit) select(city.index.get(hit.path), true); else status(`No file matching "${q}".`, true);
 };
@@ -690,17 +727,42 @@ function status(msg, err, done) {
   clearTimeout(statusTimer); if (done) statusTimer = setTimeout(() => el.classList.add('fade'), 3500);
 }
 
+let busy = false;
+function showLoader(msg, frac) {
+  $('loader').hidden = false; $('errorCard').hidden = true;
+  $('loaderMsg').textContent = msg; $('loaderBar').style.width = Math.round((frac || 0) * 100) + '%';
+}
+function showError(e) {
+  $('loader').hidden = true;
+  $('errTitle').textContent = e.title || 'Something went wrong';
+  $('errDetail').textContent = e.detail || e.message || '';
+  $('errToken').hidden = !/limit|token|not found|private/i.test((e.title || '') + ' ' + (e.detail || ''));
+  $('errorCard').hidden = false;
+}
 async function run(repoStr, path, demo) {
+  if (busy) return;
+  busy = true; $('build').disabled = true; $('errorCard').hidden = true;
   try {
-    const token = $('token').value.trim() || sessionStorage.getItem('cc:token') || '';
-    if ($('token').value) sessionStorage.setItem('cc:token', $('token').value.trim());
-    const data = demo ? demoData() : await loadRepo(parseRepo(repoStr), path, token, status);
+    const token = getToken();
+    let data;
+    if (demo) data = demoData();
+    else {
+      const ref = parseRepo(repoStr);
+      if (ref.path && !path) { path = ref.path; $('path').value = path; }
+      $('repo').value = `github.com/${ref.owner}/${ref.repo}`;
+      showLoader(`Connecting to ${ref.owner}/${ref.repo}…`, 0.01);
+      data = await loadRepo(ref, path, token, showLoader);
+    }
+    showLoader('Building the city…', 1);
+    await new Promise((r) => setTimeout(r, 30));
     state = { data, analysis: analyse(data) }; selected = -1;
     focus = null; $('focusBar').hidden = true;
-    setupTimeline(); buildCity(); showStats(); showModel(); select(-1); showExtras();
-    status(`Built ${state.analysis.files.length} buildings from ${data.commits.length} commits`, false, true);
+    setupTimeline(); buildCity(); showStats(); showModel(); select(-1); showExtras(); showTab('city');
+    $('loader').hidden = true;
+    status(`${data.name}: ${state.analysis.files.length} files, ${data.commits.length} commits${data.partial ? ' (stopped early — GitHub limit reached; add a token for more)' : ''}`, !!data.partial, !data.partial);
     if (!demo) history.replaceState(null, '', `#${data.name}${path ? ':' + path : ''}`);
-  } catch (e) { console.warn(e); status(e.message, true); }
+  } catch (e) { console.warn(e); showError(e); }
+  finally { busy = false; $('build').disabled = false; }
 }
 
 $('form').onsubmit = (e) => { e.preventDefault(); run($('repo').value, $('path').value.trim()); };
@@ -722,6 +784,26 @@ renderer.setAnimationLoop(() => {
   }
   controls.update(); renderer.render(scene, camera);
 });
+$('errRetry').onclick = () => $('form').requestSubmit();
+$('errDemo').onclick = () => run('', '', true);
+$('errToken').onclick = (e) => { e.stopPropagation(); $('errorCard').hidden = true; $('settings').open = true; setTimeout(() => $('token').focus(), 50); };
+$('repo').addEventListener('paste', () => setTimeout(() => { if ($('repo').value.trim()) $('form').requestSubmit(); }, 0));
+// token: kept for this tab, or remembered on this device if the user opts in
+function getToken() {
+  const v = $('token').value.trim();
+  if (v) {
+    sessionStorage.setItem('cc:token', v);
+    if ($('remember').checked) localStorage.setItem('cc:token', v); else localStorage.removeItem('cc:token');
+    return v;
+  }
+  return sessionStorage.getItem('cc:token') || localStorage.getItem('cc:token') || '';
+}
+function updateTokenState() { $('settingsBtn').classList.toggle('has-token', !!$('token').value.trim()); }
+(() => { const t = localStorage.getItem('cc:token') || sessionStorage.getItem('cc:token'); if (t) { $('token').value = t; $('remember').checked = !!localStorage.getItem('cc:token'); } updateTokenState(); })();
+$('token').oninput = updateTokenState;
+$('remember').onchange = () => { if (!$('remember').checked) localStorage.removeItem('cc:token'); else if ($('token').value.trim()) localStorage.setItem('cc:token', $('token').value.trim()); };
+$('clearToken').onclick = () => { $('token').value = ''; sessionStorage.removeItem('cc:token'); localStorage.removeItem('cc:token'); $('remember').checked = false; updateTokenState(); };
+$('tokenGo').onclick = () => { getToken(); $('settings').open = false; updateTokenState(); if ($('repo').value.trim()) $('form').requestSubmit(); };
 const h = decodeURIComponent(location.hash.slice(1));
 if (h) { const [r, p = ''] = h.split(':'); $('repo').value = r; $('path').value = p; run(r, p); }
 else run('', '', true);
