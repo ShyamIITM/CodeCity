@@ -22,91 +22,105 @@
   "isCode"
  ],
  "w": [
-  0.118,
-  0.53,
-  0.053,
-  0.023,
-  0.032,
-  0.108,
-  0.159,
-  0.077,
-  0.217,
-  0.118,
-  -0.027,
-  0.149,
-  0.019,
-  0.074,
-  -0.009,
-  0.082,
+  0.117,
+  0.529,
+  0.055,
+  0.024,
+  0.035,
+  0.114,
+  0.152,
+  0.076,
+  0.215,
+  0.115,
+  -0.031,
+  0.154,
+  0.026,
   0.07,
-  0.248
+  -0.006,
+  0.076,
+  0.071,
+  0.251
  ],
- "b": -0.739,
- "repos": 83,
- "snapshots": 924,
- "files": 569383,
- "commits": 123035,
+ "b": -0.744,
+ "repos": 81,
+ "snapshots": 910,
+ "files": 564729,
+ "commits": 120212,
  "labels": {
-  "confirmedRepos": 0,
+  "confirmedRepos": 66,
   "rule": "Bug-fix commit = message says fix/bug/crash/… and is not cosmetic (typo, lint, format, docs-only, tests-only); plus commits referencing a GitHub issue/PR labelled as a bug."
  },
  "eval": {
   "clean300": {
-   "repos": 81,
+   "repos": 79,
    "auc": 0.856,
-   "baseAuc": 0.793,
-   "p10": 0.444,
-   "baseP10": 0.355,
-   "beatsBaseline": 76
+   "baseAuc": 0.791,
+   "p10": 0.449,
+   "baseP10": 0.359,
+   "beatsBaseline": 75
   },
-  "conf300": null,
+  "conf300": {
+   "repos": 24,
+   "auc": 0.89,
+   "baseAuc": 0.83,
+   "p10": 0.262,
+   "baseP10": 0.219,
+   "beatsBaseline": 21
+  },
   "kw300": {
-   "repos": 81,
-   "auc": 0.828,
-   "baseAuc": 0.784,
-   "p10": 0.489,
-   "baseP10": 0.47,
-   "beatsBaseline": 67
+   "repos": 79,
+   "auc": 0.827,
+   "baseAuc": 0.782,
+   "p10": 0.495,
+   "baseP10": 0.475,
+   "beatsBaseline": 66
   },
   "clean100": {
-   "repos": 83,
-   "auc": 0.85,
-   "baseAuc": 0.734,
-   "p10": 0.419,
-   "baseP10": 0.339,
-   "beatsBaseline": 81
+   "repos": 81,
+   "auc": 0.851,
+   "baseAuc": 0.74,
+   "p10": 0.427,
+   "baseP10": 0.342,
+   "beatsBaseline": 79
   },
-  "conf100": null,
+  "conf100": {
+   "repos": 24,
+   "auc": 0.872,
+   "baseAuc": 0.783,
+   "p10": 0.236,
+   "baseP10": 0.203,
+   "beatsBaseline": 23
+  },
   "kw100": {
-   "repos": 83,
-   "auc": 0.822,
-   "baseAuc": 0.721,
-   "p10": 0.463,
-   "baseP10": 0.441,
-   "beatsBaseline": 78
+   "repos": 81,
+   "auc": 0.821,
+   "baseAuc": 0.725,
+   "p10": 0.47,
+   "baseP10": 0.445,
+   "beatsBaseline": 76
   }
  },
  "loro": {
-  "repos": 81,
+  "repos": 79,
   "auc": 0.856,
-  "baseAuc": 0.793,
-  "p10": 0.444,
-  "baseP10": 0.355,
-  "beatsBaseline": 76,
+  "baseAuc": 0.791,
+  "p10": 0.449,
+  "baseP10": 0.359,
+  "beatsBaseline": 75,
   "perRepo": [
    {
     "repo": "expressjs/express",
-    "auc": 0.845,
+    "auc": 0.847,
     "baseAuc": 0.792
    },
    {
     "repo": "tiangolo/fastapi",
-    "auc": 0.919,
+    "auc": 0.918,
     "baseAuc": 0.771
    },
    {
     "repo": "square/okhttp",
-    "auc": 0.754,
+    "auc": 0.753,
     "baseAuc": 0.71
    },
    {
@@ -116,42 +130,42 @@
    },
    {
     "repo": "immerjs/immer",
-    "auc": 0.863,
+    "auc": 0.865,
     "baseAuc": 0.843
    },
    {
     "repo": "celery/celery",
-    "auc": 0.881,
+    "auc": 0.882,
     "baseAuc": 0.793
    },
    {
-    "repo": "cli/cli",
-    "auc": 0.793,
-    "baseAuc": 0.668
+    "repo": "gohugoio/hugo",
+    "auc": 0.889,
+    "baseAuc": 0.795
    },
    {
-    "repo": "square/retrofit",
-    "auc": 0.869,
-    "baseAuc": 0.871
+    "repo": "ReactiveX/RxJava",
+    "auc": 0.744,
+    "baseAuc": 0.625
    },
    {
-    "repo": "tmux/tmux",
-    "auc": 0.85,
-    "baseAuc": 0.755
+    "repo": "git/git",
+    "auc": 0.881,
+    "baseAuc": 0.74
    },
    {
     "repo": "axios/axios",
-    "auc": 0.825,
+    "auc": 0.821,
     "baseAuc": 0.771
    },
    {
     "repo": "encode/httpx",
-    "auc": 0.743,
+    "auc": 0.742,
     "baseAuc": 0.686
    },
    {
     "repo": "google/gson",
-    "auc": 0.734,
+    "auc": 0.733,
     "baseAuc": 0.652
    },
    {
@@ -161,53 +175,8 @@
    },
    {
     "repo": "reduxjs/redux",
-    "auc": 0.847,
+    "auc": 0.844,
     "baseAuc": 0.805
-   },
-   {
-    "repo": "sqlalchemy/sqlalchemy",
-    "auc": 0.792,
-    "baseAuc": 0.762
-   },
-   {
-    "repo": "gohugoio/hugo",
-    "auc": 0.885,
-    "baseAuc": 0.789
-   },
-   {
-    "repo": "ReactiveX/RxJava",
-    "auc": 0.743,
-    "baseAuc": 0.625
-   },
-   {
-    "repo": "neovim/neovim",
-    "auc": 0.904,
-    "baseAuc": 0.797
-   },
-   {
-    "repo": "chalk/chalk",
-    "auc": 0.814,
-    "baseAuc": 0.752
-   },
-   {
-    "repo": "python-poetry/poetry",
-    "auc": 0.901,
-    "baseAuc": 0.838
-   },
-   {
-    "repo": "jekyll/jekyll",
-    "auc": 0.873,
-    "baseAuc": 0.714
-   },
-   {
-    "repo": "mochajs/mocha",
-    "auc": 0.874,
-    "baseAuc": 0.807
-   },
-   {
-    "repo": "pmndrs/zustand",
-    "auc": 0.936,
-    "baseAuc": 0.847
    },
    {
     "repo": "scrapy/scrapy",
@@ -221,13 +190,48 @@
    },
    {
     "repo": "Alamofire/Alamofire",
-    "auc": 0.878,
+    "auc": 0.877,
     "baseAuc": 0.796
    },
    {
-    "repo": "git/git",
-    "auc": 0.88,
-    "baseAuc": 0.74
+    "repo": "chalk/chalk",
+    "auc": 0.814,
+    "baseAuc": 0.752
+   },
+   {
+    "repo": "python-poetry/poetry",
+    "auc": 0.901,
+    "baseAuc": 0.837
+   },
+   {
+    "repo": "jekyll/jekyll",
+    "auc": 0.872,
+    "baseAuc": 0.714
+   },
+   {
+    "repo": "mochajs/mocha",
+    "auc": 0.874,
+    "baseAuc": 0.807
+   },
+   {
+    "repo": "pmndrs/zustand",
+    "auc": 0.938,
+    "baseAuc": 0.847
+   },
+   {
+    "repo": "httpie/cli",
+    "auc": 0.726,
+    "baseAuc": 0.737
+   },
+   {
+    "repo": "etcd-io/etcd",
+    "auc": 0.833,
+    "baseAuc": 0.668
+   },
+   {
+    "repo": "rails/rails",
+    "auc": 0.881,
+    "baseAuc": 0.778
    },
    {
     "repo": "sindresorhus/got",
@@ -236,47 +240,47 @@
    },
    {
     "repo": "spf13/cobra",
-    "auc": 0.873,
+    "auc": 0.872,
     "baseAuc": 0.839
    },
    {
     "repo": "rails/thor",
-    "auc": 0.825,
+    "auc": 0.824,
     "baseAuc": 0.82
    },
    {
     "repo": "socketio/socket.io",
-    "auc": 0.843,
+    "auc": 0.844,
     "baseAuc": 0.836
    },
    {
     "repo": "mrdoob/three.js",
-    "auc": 0.897,
-    "baseAuc": 0.778
+    "auc": 0.898,
+    "baseAuc": 0.779
    },
    {
-    "repo": "httpie/cli",
-    "auc": 0.725,
-    "baseAuc": 0.737
+    "repo": "ansible/ansible",
+    "auc": 0.876,
+    "baseAuc": 0.796
    },
    {
-    "repo": "etcd-io/etcd",
-    "auc": 0.832,
-    "baseAuc": 0.668
+    "repo": "tokio-rs/tokio",
+    "auc": 0.711,
+    "baseAuc": 0.679
    },
    {
-    "repo": "flutter/packages",
-    "auc": 0.963,
-    "baseAuc": 0.955
+    "repo": "sinatra/sinatra",
+    "auc": 0.838,
+    "baseAuc": 0.825
    },
    {
     "repo": "lodash/lodash",
-    "auc": 0.87,
+    "auc": 0.866,
     "baseAuc": 0.85
    },
    {
     "repo": "gin-gonic/gin",
-    "auc": 0.814,
+    "auc": 0.815,
     "baseAuc": 0.809
    },
    {
@@ -286,53 +290,13 @@
    },
    {
     "repo": "koajs/koa",
-    "auc": 0.684,
+    "auc": 0.68,
     "baseAuc": 0.642
    },
    {
     "repo": "d3/d3-scale",
-    "auc": 0.865,
+    "auc": 0.864,
     "baseAuc": 0.809
-   },
-   {
-    "repo": "ansible/ansible",
-    "auc": 0.876,
-    "baseAuc": 0.796
-   },
-   {
-    "repo": "tokio-rs/tokio",
-    "auc": 0.71,
-    "baseAuc": 0.679
-   },
-   {
-    "repo": "rails/rails",
-    "auc": 0.88,
-    "baseAuc": 0.778
-   },
-   {
-    "repo": "moment/moment",
-    "auc": 0.651,
-    "baseAuc": 0.623
-   },
-   {
-    "repo": "sirupsen/logrus",
-    "auc": 0.653,
-    "baseAuc": 0.68
-   },
-   {
-    "repo": "guzzle/guzzle",
-    "auc": 0.834,
-    "baseAuc": 0.828
-   },
-   {
-    "repo": "fastify/fastify",
-    "auc": 0.837,
-    "baseAuc": 0.783
-   },
-   {
-    "repo": "Leaflet/Leaflet",
-    "auc": 0.936,
-    "baseAuc": 0.867
    },
    {
     "repo": "pypa/pip",
@@ -345,23 +309,63 @@
     "baseAuc": 0.842
    },
    {
-    "repo": "sinatra/sinatra",
-    "auc": 0.838,
-    "baseAuc": 0.825
+    "repo": "composer/composer",
+    "auc": 0.876,
+    "baseAuc": 0.801
+   },
+   {
+    "repo": "moment/moment",
+    "auc": 0.65,
+    "baseAuc": 0.623
+   },
+   {
+    "repo": "sirupsen/logrus",
+    "auc": 0.652,
+    "baseAuc": 0.68
+   },
+   {
+    "repo": "guzzle/guzzle",
+    "auc": 0.834,
+    "baseAuc": 0.828
+   },
+   {
+    "repo": "fastify/fastify",
+    "auc": 0.836,
+    "baseAuc": 0.783
+   },
+   {
+    "repo": "Leaflet/Leaflet",
+    "auc": 0.933,
+    "baseAuc": 0.858
+   },
+   {
+    "repo": "streamlit/streamlit",
+    "auc": 0.817,
+    "baseAuc": 0.746
+   },
+   {
+    "repo": "alacritty/alacritty",
+    "auc": 0.908,
+    "baseAuc": 0.858
+   },
+   {
+    "repo": "dotnet/efcore",
+    "auc": 0.828,
+    "baseAuc": 0.653
    },
    {
     "repo": "vuejs/vuex",
-    "auc": 0.929,
+    "auc": 0.931,
     "baseAuc": 0.896
    },
    {
     "repo": "junegunn/fzf",
-    "auc": 0.867,
+    "auc": 0.866,
     "baseAuc": 0.843
    },
    {
     "repo": "jqlang/jq",
-    "auc": 0.895,
+    "auc": 0.899,
     "baseAuc": 0.81
    },
    {
@@ -375,33 +379,33 @@
     "baseAuc": 0.772
    },
    {
-    "repo": "streamlit/streamlit",
-    "auc": 0.817,
-    "baseAuc": 0.746
+    "repo": "kubernetes/kubectl",
+    "auc": 0.881,
+    "baseAuc": 0.811
    },
    {
-    "repo": "alacritty/alacritty",
-    "auc": 0.908,
-    "baseAuc": 0.858
+    "repo": "clap-rs/clap",
+    "auc": 0.798,
+    "baseAuc": 0.723
    },
    {
-    "repo": "composer/composer",
-    "auc": 0.875,
-    "baseAuc": 0.801
+    "repo": "JamesNK/Newtonsoft.Json",
+    "auc": 0.905,
+    "baseAuc": 0.893
    },
    {
     "repo": "pallets/flask",
-    "auc": 0.935,
+    "auc": 0.934,
     "baseAuc": 0.923
    },
    {
     "repo": "BurntSushi/ripgrep",
-    "auc": 0.896,
+    "auc": 0.897,
     "baseAuc": 0.803
    },
    {
     "repo": "redis/hiredis",
-    "auc": 0.889,
+    "auc": 0.89,
     "baseAuc": 0.89
    },
    {
@@ -415,19 +419,19 @@
     "baseAuc": 0.761
    },
    {
-    "repo": "kubernetes/kubectl",
-    "auc": 0.882,
-    "baseAuc": 0.811
+    "repo": "prometheus/prometheus",
+    "auc": 0.883,
+    "baseAuc": 0.796
    },
    {
-    "repo": "clap-rs/clap",
-    "auc": 0.799,
-    "baseAuc": 0.723
+    "repo": "apache/commons-lang",
+    "auc": 0.891,
+    "baseAuc": 0.775
    },
    {
-    "repo": "dotnet/efcore",
-    "auc": 0.828,
-    "baseAuc": 0.653
+    "repo": "curl/curl",
+    "auc": 0.95,
+    "baseAuc": 0.836
    },
    {
     "repo": "pallets/click",
@@ -436,42 +440,42 @@
    },
    {
     "repo": "serde-rs/json",
-    "auc": 0.832,
+    "auc": 0.833,
     "baseAuc": 0.836
    },
    {
     "repo": "nlohmann/json",
-    "auc": 0.915,
+    "auc": 0.916,
     "baseAuc": 0.896
    },
    {
     "repo": "yargs/yargs",
-    "auc": 0.895,
+    "auc": 0.896,
     "baseAuc": 0.851
    },
    {
     "repo": "psf/black",
-    "auc": 0.927,
+    "auc": 0.928,
     "baseAuc": 0.882
    },
    {
-    "repo": "prometheus/prometheus",
-    "auc": 0.883,
-    "baseAuc": 0.796
+    "repo": "hashicorp/terraform",
+    "auc": 0.917,
+    "baseAuc": 0.811
    },
    {
-    "repo": "apache/commons-lang",
-    "auc": 0.89,
-    "baseAuc": 0.775
+    "repo": "google/guava",
+    "auc": 0.801,
+    "baseAuc": 0.759
    },
    {
-    "repo": "JamesNK/Newtonsoft.Json",
-    "auc": 0.904,
-    "baseAuc": 0.893
+    "repo": "tmux/tmux",
+    "auc": 0.849,
+    "baseAuc": 0.755
    },
    {
     "repo": "psf/requests",
-    "auc": 0.875,
+    "auc": 0.874,
     "baseAuc": 0.813
    },
    {
@@ -481,12 +485,12 @@
    },
    {
     "repo": "facebook/jest",
-    "auc": 0.842,
+    "auc": 0.845,
     "baseAuc": 0.788
    },
    {
     "repo": "date-fns/date-fns",
-    "auc": 0.76,
+    "auc": 0.764,
     "baseAuc": 0.661
    },
    {
@@ -495,19 +499,19 @@
     "baseAuc": 0.847
    },
    {
-    "repo": "hashicorp/terraform",
-    "auc": 0.918,
-    "baseAuc": 0.811
+    "repo": "cli/cli",
+    "auc": 0.793,
+    "baseAuc": 0.668
    },
    {
-    "repo": "google/guava",
-    "auc": 0.802,
-    "baseAuc": 0.759
+    "repo": "square/retrofit",
+    "auc": 0.865,
+    "baseAuc": 0.871
    },
    {
-    "repo": "curl/curl",
-    "auc": 0.951,
-    "baseAuc": 0.837
+    "repo": "neovim/neovim",
+    "auc": 0.904,
+    "baseAuc": 0.797
    }
   ]
  },
