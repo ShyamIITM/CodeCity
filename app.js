@@ -32,7 +32,26 @@ export function parseRepo(input) {
   return out;
 }
 
-class UserError extends Error { constructor(title, detail) { super(title); this.title = title; this.detail = detail; } }
+class UserError extends Error { constructor(title, detail, kind, link) { super(title); this.title = title; this.detail = detail; this.kind = kind; this.link = link; } }
+const CLASSIC_URL = 'https://github.com/settings/tokens/new?scopes=repo&description=CodeCity';
+const FINE_URL = 'https://github.com/settings/personal-access-tokens/new';
+
+/** A token was sent but the repo came back 404: work out why, so the user gets a fix, not a guess. */
+async function diagnoseNotFound(owner, repo, token) {
+  const get = async (url, auth) => { try { const r = await fetch('https://api.github.com' + url, { headers: { Accept: 'application/vnd.github+json', ...(auth ? { Authorization: `Bearer ${token}` } : {}) } }); return { status: r.status, body: r.ok ? await r.json() : null }; } catch { return { status: 0 }; } };
+  const me = await get('/user', true);
+  if (me.status === 401) return new UserError('Your GitHub token isn\u2019t valid', 'It may be expired, revoked or pasted incompletely. Create a new one and paste it again.', 'token', [FINE_URL, 'Create a new token']);
+  const login = me.body?.login;
+  if (login) setTokenUser(login);
+  const ownerInfo = await get(`/users/${owner}`, true);
+  if (ownerInfo.status === 404) return new UserError(`There is no GitHub account called "${owner}"`, 'Check the link for typos.', 'link');
+  if (login && login.toLowerCase() !== owner.toLowerCase() && ownerInfo.body?.type !== 'Organization')
+    return new UserError(`Your token belongs to ${login}, but this repo belongs to ${owner}`,
+      `Fine-grained tokens can only read repos owned by the account that created them. Either create the token while signed in as ${owner}, or create a classic token with the "repo" scope as ${login} (it works for repos you collaborate on).`, 'token', [CLASSIC_URL, 'Create a classic token']);
+  if (login && ownerInfo.body?.type === 'Organization')
+    return new UserError(`Your token can\u2019t see ${owner}/${repo}`, `This repo belongs to the organisation "${owner}". Create a fine-grained token with Resource owner = ${owner} (an org admin may need to approve it), or a classic token with the "repo" scope.`, 'token', [CLASSIC_URL, 'Create a classic token']);
+  return new UserError(`Your token doesn\u2019t include ${repo}`, `Open your token on GitHub → Repository access → add "${repo}", and set Contents and Metadata to Read-only. If the repo was renamed, check the link.`, 'token', ['https://github.com/settings/personal-access-tokens', 'Edit my tokens']);
+}
 
 async function gh(url, token) {
   const headers = { Accept: 'application/vnd.github+json' };
@@ -70,7 +89,9 @@ async function loadRepo({ owner, repo, branch: wantBranch }, path, token, progre
   if (cached && Date.now() - cached.at < DAY) { progress('Loaded from cache', 1); return cached.data; }
 
   progress(`Connecting to ${owner}/${repo}…`, 0.02);
-  const info = await gh(`/repos/${owner}/${repo}`, token);
+  let info;
+  try { info = await gh(`/repos/${owner}/${repo}`, token); }
+  catch (e) { if (token && /not found/i.test(e.title)) throw await diagnoseNotFound(owner, repo, token); throw e; }
   const name = info.full_name || `${owner}/${repo}`;
   const branch = wantBranch || info.default_branch;
   progress(`Reading the file tree of ${branch}…`, 0.06);
@@ -736,7 +757,9 @@ function showError(e) {
   $('loader').hidden = true;
   $('errTitle').textContent = e.title || 'Something went wrong';
   $('errDetail').textContent = e.detail || e.message || '';
-  $('errToken').hidden = !/limit|token|not found|private/i.test((e.title || '') + ' ' + (e.detail || ''));
+  const lk = $('errLink'); lk.hidden = !e.link; if (e.link) { lk.href = e.link[0]; lk.textContent = e.link[1] + ' ↗'; }
+  $('errToken').hidden = e.kind !== 'token' && !/limit|private/i.test(e.title || '');
+  $('errToken').textContent = getToken() ? 'Change token' : 'Add a GitHub token';
   $('errorCard').hidden = false;
 }
 async function run(repoStr, path, demo) {
@@ -761,6 +784,7 @@ async function run(repoStr, path, demo) {
     $('loader').hidden = true;
     status(`${data.name}: ${state.analysis.files.length} files, ${data.commits.length} commits${data.partial ? ' (stopped early — GitHub limit reached; add a token for more)' : ''}`, !!data.partial, !data.partial);
     if (!demo) history.replaceState(null, '', `#${data.name}${path ? ':' + path : ''}`);
+    if (!demo && token) gh('/user', token).then((u) => setTokenUser(u.login)).catch(() => {});
   } catch (e) { console.warn(e); showError(e); }
   finally { busy = false; $('build').disabled = false; }
 }
@@ -798,9 +822,10 @@ function getToken() {
   }
   return sessionStorage.getItem('cc:token') || localStorage.getItem('cc:token') || '';
 }
+function setTokenUser(login) { $('tokenUser').hidden = !login; $('tokenUser').innerHTML = login ? `Token belongs to <b>${esc(login)}</b>` : ''; }
 function updateTokenState() { const on = !!$('token').value.trim(); $('settingsBtn').classList.toggle('has-token', on); $('tokenLabel').textContent = on ? 'Token added' : 'Add token'; }
 (() => { const t = localStorage.getItem('cc:token') || sessionStorage.getItem('cc:token'); if (t) { $('token').value = t; $('remember').checked = !!localStorage.getItem('cc:token'); } updateTokenState(); })();
-$('token').oninput = updateTokenState;
+$('token').oninput = () => { updateTokenState(); setTokenUser(''); };
 $('remember').onchange = () => { if (!$('remember').checked) localStorage.removeItem('cc:token'); else if ($('token').value.trim()) localStorage.setItem('cc:token', $('token').value.trim()); };
 $('clearToken').onclick = () => { $('token').value = ''; sessionStorage.removeItem('cc:token'); localStorage.removeItem('cc:token'); $('remember').checked = false; updateTokenState(); };
 $('tokenGo').onclick = () => { getToken(); $('settings').open = false; updateTokenState(); if ($('repo').value.trim()) $('form').requestSubmit(); };

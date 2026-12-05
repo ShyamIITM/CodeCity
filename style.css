@@ -213,3 +213,5 @@ input::-webkit-calendar-picker-indicator { display: none !important; }
 #settingsBtn { border-color: #9e6a03; color: #e3b341; }
 #settingsBtn.has-token { border-color: var(--green); color: var(--green); }
 #settingsBtn .key { font-size: 12px; }
+#errLink { margin-top: 12px; } #errLink[hidden] { display: none; }
+#tokenUser { margin: -4px 0 8px; color: var(--green); } #tokenUser b { color: var(--green); }

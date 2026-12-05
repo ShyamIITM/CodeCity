@@ -35,8 +35,10 @@
       <div class="pop">
         <label class="lbl">GitHub token</label>
         <input id="token" type="password" placeholder="github_pat_… or ghp_…" autocomplete="off" spellcheck="false">
+        <div id="tokenUser" class="muted" hidden></div>
         <ul class="steps muted">
-          <li><b>Private repos:</b> required. <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Create a fine-grained token ↗</a>, choose <i>Only select repositories</i>, pick your repo, and set <i>Contents</i> and <i>Metadata</i> to <b>Read-only</b>.</li>
+          <li><b>Your own private repo:</b> <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">create a fine-grained token ↗</a> → <i>Only select repositories</i> → pick the repo → <i>Contents</i> &amp; <i>Metadata</i>: <b>Read-only</b>.</li>
+          <li><b>Someone else's repo you collaborate on</b> (or not sure): <a href="https://github.com/settings/tokens/new?scopes=repo&amp;description=CodeCity" target="_blank" rel="noopener">create a classic token ↗</a> with the <i>repo</i> box ticked.</li>
           <li><b>Public repos:</b> optional. Raises GitHub's limit from 60 to 5,000 requests/hour (300 commits analysed instead of 40).</li>
           <li>The token goes only to api.github.com, straight from your browser. CodeCity has no server.</li>
         </ul>
@@ -88,6 +90,7 @@
         <div class="err-icon">!</div>
         <div id="errTitle" class="err-title"></div>
         <p id="errDetail" class="muted"></p>
+        <a id="errLink" class="btn" target="_blank" rel="noopener" hidden></a>
         <div class="err-actions">
           <button id="errToken" class="btn primary">Add a GitHub token</button>
           <button id="errRetry" class="btn">Try again</button>
