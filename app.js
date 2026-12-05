@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { predictRisk, isFix, describe } from './risk.js';
+import { linkMetrics } from './codestats.js';
 import { scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf } from './scan.js';
 import { advice, onboarding, people, knowledgeLoss, changeImpact, analyseSource, resolveImport, reportMarkdown, GLOSSARY, isTest } from './insights.js';
 
@@ -547,13 +548,17 @@ function showModel() {
     ? `Pre-trained on ${PRETRAINED.repos} public repositories (${(PRETRAINED.commits || 0).toLocaleString()} commits, ${PRETRAINED.date}).`
     : 'Fitted on this repository’s own history (no pre-trained model.json loaded).';
   const card = m.source === 'pretrained' && L ? `<details class="mcard"><summary>Model card · AUC ${L.auc.toFixed(2)} on unseen repos (commit-count baseline ${L.baseAuc.toFixed(2)})</summary>
-    <p>${esc(PRETRAINED.method || '')}</p><p>Beats the commit-count baseline on ${L.beatsBaseline} of ${PRETRAINED.repos} repositories. Top-10 hit rate ${pct(L.p10)} (baseline ${pct(L.baseP10)}).</p>
+    <p>${esc(PRETRAINED.method || '')}</p><p>Beats the commit-count baseline on ${L.beatsBaseline} of ${L.repos || PRETRAINED.repos} repositories. Top-10 hit rate ${pct(L.p10)} (baseline ${pct(L.baseP10)}).</p>
+    ${PRETRAINED.labels ? `<p><b>What counts as a bug:</b> ${esc(PRETRAINED.labels.rule)}${PRETRAINED.labels.confirmedRepos ? ` ${PRETRAINED.labels.confirmedRepos} repositories also had GitHub bug labels, used as confirmed bugs.` : ''}</p>` : ''}
+    ${PRETRAINED.eval?.conf300 ? `<p>Checked against <b>confirmed bugs only</b> (issues labelled “bug”): AUC ${PRETRAINED.eval.conf300.auc.toFixed(2)} vs baseline ${PRETRAINED.eval.conf300.baseAuc.toFixed(2)} on ${PRETRAINED.eval.conf300.repos} repositories.</p>` : ''}
+    ${PRETRAINED.eval?.clean100 ? `<p>With only 100 commits of history (e.g. no token): AUC ${PRETRAINED.eval.clean100.auc.toFixed(2)} vs baseline ${PRETRAINED.eval.clean100.baseAuc.toFixed(2)}.</p>` : ''}
     <table class="loro"><tr><th>Held-out repo</th><th>AUC</th><th>Baseline</th></tr>${L.perRepo.map((r) =>
       `<tr><td><a href="https://github.com/${esc(r.repo)}" target="_blank" rel="noopener">${esc(r.repo)}</a></td><td class="${r.auc > r.baseAuc ? 'good' : 'bad'}">${r.auc.toFixed(2)}</td><td>${r.baseAuc.toFixed(2)}</td></tr>`).join('')}</table>
     <p>Limits: bug fixes are detected from commit messages, so repos that don't write "fix" in messages are under-counted. A high score means "statistically likely to need a fix", never "has a bug" — the Issues tab is for proven problems.</p></details>` : '';
   let html = `<h3>Bug-risk prediction</h3><table>
     <tr><td>History analysed</td><td>${m.commits} commit${m.commits === 1 ? '' : 's'}</td></tr>
-    <tr><td>Bug-fix commits found</td><td>${m.fixCount}</td></tr>`;
+    <tr><td>Bug-fix commits found</td><td title="Commits whose message reports a fix — typo, lint, docs-only and test-only commits are not counted">${m.fixCount}</td></tr>${m.codeTotal ? `
+    <tr><td>Code read for signals</td><td>${m.codeRead} of ${m.codeTotal} code files</td></tr>` : ''}`;
   if (!m.ok) { el.innerHTML = html + `</table><p class="na-box">${esc(m.reason)}</p>`; return; }
   if (m.eval && !isNaN(m.eval.auc)) {
     const e = m.eval, win = e.auc > e.baseAuc + 0.02, weak = +e.auc.toFixed(2) < 0.6;
@@ -602,7 +607,7 @@ const workerCalls = new Map();
 function scanInWorker(path, text) {
   if (!scanWorker) {
     scanWorker = new Worker(new URL('./scan.worker.js', import.meta.url), { type: 'module' });
-    scanWorker.onmessage = (e) => { const cb = workerCalls.get(e.data.id); workerCalls.delete(e.data.id); cb?.(e.data.findings); };
+    scanWorker.onmessage = (e) => { const cb = workerCalls.get(e.data.id); workerCalls.delete(e.data.id); cb?.(e.data); };
   }
   const id = ++scanSeq;
   return new Promise((res) => { workerCalls.set(id, res); scanWorker.postMessage({ id, path, text }); });
@@ -632,7 +637,7 @@ async function startScan() {
   const cands = data.files.map((f) => ({ f, p: scanPriority(f.path, f.size) })).filter((x) => x.p >= 0).sort((x, y) => y.p - x.p);
   const limit = data.private && !getToken() ? 0 : 2500;
   const todo = cands.slice(0, limit);
-  const sc = state.scan = { run, total: todo.length, done: false, scanned: 0, failed: 0, skipped: cands.length - todo.length, findings: [], deps: { status: 'pending' } };
+  const sc = state.scan = { run, total: todo.length, done: false, scanned: 0, failed: 0, skipped: cands.length - todo.length, findings: [], metrics: new Map(), deps: { status: 'pending' } };
   // path-only checks (keys, node_modules) for every file, plus repo-level checks
   for (const f of data.allPaths || data.files.map((x) => x.path)) {
     if (/(^|\/)(id_rsa|id_dsa|id_ecdsa|id_ed25519)$|\.(pem|key|p12|pfx|keystore|jks)$/i.test(f)) sc.findings.push({ rule: 'key-file-committed', sev: 'high', conf: 'certain', file: f, line: 0, snippet: '' });
@@ -648,13 +653,16 @@ async function startScan() {
       const text = await fetchText(f.path, f.size);
       if (run !== scanRun) return;
       if (/(^|\/)(package(-lock)?\.json|requirements[^/]*\.txt|go\.mod|pubspec\.lock|Gemfile\.lock|composer\.lock|Cargo\.lock|pom\.xml)$/.test(f.path)) manifests.push({ path: f.path, text });
-      const found = (await scanInWorker(f.path, text)).filter((x) => x.rule !== 'key-file-committed' && x.rule !== 'deps-committed');
+      const res = await scanInWorker(f.path, text);
+      if (res.metrics) sc.metrics.set(f.path, res.metrics);
+      const found = res.findings.filter((x) => x.rule !== 'key-file-committed' && x.rule !== 'deps-committed');
       sc.findings.push(...found);
     } catch { sc.failed++; }
     sc.scanned++;
     if (performance.now() - lastUi > 400) { lastUi = performance.now(); applyFindings(); updateScanUI(); }
   });
   if (run !== scanRun) return;
+  recomputeRisk(sc);
   // dependency vulnerabilities (OSV.dev)
   const deps = parseManifests(manifests);
   sc.deps = { status: deps.length ? 'checking' : 'none', count: deps.length };
@@ -669,6 +677,18 @@ async function startScan() {
   status(`Scan complete: ${countBy(visibleFindings()).total} proven issue${countBy(visibleFindings()).total === 1 ? '' : 's'} in ${sc.scanned} files`, false, true);
 }
 let scanRun = 0;
+
+/** Re-score bug risk once the code has been read: adds code signals (size in LOC, complexity, fan-in, tests…). */
+function recomputeRisk(sc) {
+  const data = state.data, a = state.analysis;
+  const code = linkMetrics(sc.metrics, data.files.map((f) => f.path));
+  const model = predictRisk(data.files, data.commits, PRETRAINED, code);
+  model.codeRead = sc.metrics.size; model.codeTotal = [...code.values()].filter((c) => c.code).length;
+  a.model = model;
+  for (const f of a.files) f.risk = model.ok ? model.risk.get(f.path) ?? null : null;
+  restyle(); showModel();
+  if (selected >= 0) select(selected, false);
+}
 
 const dismissKey = () => 'cc:dismiss:' + state.data.name;
 const dismissed = () => new Set(JSON.parse(localStorage.getItem(dismissKey()) || '[]'));

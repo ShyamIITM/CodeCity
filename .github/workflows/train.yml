@@ -1,23 +1,39 @@
 name: Train risk model
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['train/**', 'risk.js', 'codestats.js']
   schedule:
     - cron: '17 3 1 * *'   # monthly
 permissions:
   contents: write
+  issues: read
+concurrency: { group: train, cancel-in-progress: true }
 jobs:
   train:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - run: node test/rules.test.mjs
-      - run: node train/train.mjs
+      - run: node test/model.test.mjs
+      - name: Cache cloned training repos
+        uses: actions/cache@v4
+        with:
+          path: train/.repos
+          key: train-repos-${{ hashFiles('train/repos.txt', 'train/train.mjs', 'codestats.js', 'risk.js', 'scan.js', 'insights.js') }}
+          restore-keys: train-repos-
+      - run: rm -f train/.repos/*.json   # snapshot caches may come from older feature code
+      - name: Train (confirmed bug labels via GitHub issues)
+        run: node --max-old-space-size=12000 train/train.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Commit model.json
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add model.json
-          git diff --cached --quiet || (git commit -m "Retrain risk model" && git push)
+          git add model.json train/issues-cache.json
+          git diff --cached --quiet || (git commit -m "Retrain risk model [skip ci]" && git pull --rebase && git push)

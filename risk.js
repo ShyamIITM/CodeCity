@@ -11,7 +11,16 @@
 // features from older commits -> did those files get bug fixes in the newest 25%?
 
 export const FIX_RE = /\b(fix(e[sd]|ing)?|bug(s|fix)?|crash(es|ed)?|error|regress(ion)?|hotfix|patch(ed)?|fault|defect|leak|broken|issue #?\d+)\b/i;
-export const isFix = (c) => FIX_RE.test(c.msg) && !/^(merge|revert)\b/i.test(c.msg);
+/** v1: keyword only (kept for comparison). */
+export const isKeywordFix = (c) => FIX_RE.test(c.msg) && !/^(merge|revert)\b/i.test(c.msg);
+// "fix typo", "fix lint", "bump deps" ... are not bugs, unless the message also names a real failure.
+const ALWAYS_COSMETIC = /\b(typos?|spelling|grammar|lint(ing|er)?|eslint|flake8|clippy|prettier|gofmt|black formatting|whitespace|indent(ation)?)\b/i;
+const COSMETIC = /^(docs?|ci|chore|build|style)(\(.*?\))?!?:|\b(code ?style|docs?|documentation|readme|comments?|changelog|bump(ed)?|deps|dependenc(y|ies))\b/i;
+const SERIOUS = /\b(crash(es|ed)?|errors?|exceptions?|regression|leak|null|nil|undefined|panic|segfault|deadlock|race|overflow|incorrect|wrong)\b/i;
+/** v2: keyword fix that is not cosmetic and touches at least one real source file. */
+export const isFix = (c) => isKeywordFix(c) && !ALWAYS_COSMETIC.test(c.msg) && !(COSMETIC.test(c.msg) && !SERIOUS.test(c.msg))
+  && !(c.files?.length && c.files.every((f) => NONCODE(f.path)));
+const NONCODE = (p) => TEST_RE.test(p) || DOC_RE.test(p) || CFG_RE.test(p);
 export const MIN_COMMITS = 10;            // below this we refuse to predict
 export const MIN_EVAL = { commits: 30, fixes: 6 }; // below this we cannot validate on this repo
 
@@ -43,13 +52,24 @@ export const FEATURE_DEFS = {
   bigc: ['commits that touched >10 files at once', (s) => L(s.bigc)],
   touched: ['changed at all in analysed history', (s) => (s.churn ? 1 : 0)],
   lauthors: ['different authors (log)', (s) => L(s.authors)],
+  // code signals (NaN = file not read -> treated as the repo average)
+  loc: ['lines of code', (s) => (s.code?.known ? L(s.code.loc) : NaN)],
+  branches: ['decision points (if/for/while/…)', (s) => (s.code?.known ? L(s.code.branches) : NaN)],
+  perFunc: ['complexity per function', (s) => (s.code?.known ? L(s.code.perFunc) : NaN)],
+  longest: ['longest indented block', (s) => (s.code?.known ? L(s.code.longest) : NaN)],
+  commentRatio: ['share of comment lines', (s) => (s.code?.known ? s.code.commentRatio : NaN)],
+  fanOut: ['files it imports', (s) => (s.code?.known ? L(s.code.fanOut || 0) : NaN)],
+  issues: ['proven issues in it', (s) => (s.code?.known ? L(s.code.issues) : NaN)],
+  fanIn: ['files that import it', (s) => L(s.code?.fanIn || 0)],
+  hasTest: ['has a matching test file', (s) => s.code?.hasTest || 0],
+  isCode: ['is source code', (s) => (s.code?.code ? 1 : 0)],
 };
 export const BASE_FEATURES = ['churn', 'size', 'lines', 'authors', 'minor', 'partners', 'fixes', 'recency'];
 export const featureList = (names) => names.map((k) => [k, FEATURE_DEFS[k][0]]);
 export const FEATURES = featureList(BASE_FEATURES);
 
 /** Raw per-file statistics + the evidence behind them. `ref` = time of the newest commit considered. */
-export function fileStats(paths, sizes, commits, ref) {
+export function fileStats(paths, sizes, commits, ref, code = null) {
   const cs = [...commits].sort((a, b) => a.date - b.date);
   const st = new Map(paths.map((p) => [p, { churn: 0, lines: 0, authors: new Map(), partners: new Set(), fixes: [], last: 0, first: 0, rchurn: 0, rfix: 0, bigc: 0 }]));
   const rcut = cs.length ? cs[Math.floor(cs.length * 0.75)].date : 0, fixedIn = new Map();
@@ -74,7 +94,7 @@ export function fileStats(paths, sizes, commits, ref) {
       minor: s.churn ? 1 - top / s.churn : 0, partners: s.partners.size, fixes: s.fixes, last: s.last,
       recency: s.last ? 1 - (ref - s.last) / span : 0, age: s.first ? (ref - s.first) / span : 0,
       rchurn: s.rchurn, rfix: s.rfix, bigc: s.bigc, pfix, test: TEST_RE.test(p) ? 1 : 0, doc: DOC_RE.test(p) ? 1 : 0,
-      cfg: CFG_RE.test(p) ? 1 : 0, depth: p.split('/').length };
+      cfg: CFG_RE.test(p) ? 1 : 0, depth: p.split('/').length, code: code?.get(p) || null };
   });
 }
 export const vector = (s, names = BASE_FEATURES) => names.map((k) => FEATURE_DEFS[k][1](s));
@@ -87,11 +107,12 @@ export function labels(paths, commits) {
 
 /** z-score each column within this repo. */
 export function zscore(X) {
-  const d = X[0]?.length || 0, n = X.length || 1, mu = Array(d).fill(0), sd = Array(d).fill(0);
-  for (const x of X) x.forEach((v, j) => (mu[j] += v / n));
-  for (const x of X) x.forEach((v, j) => (sd[j] += (v - mu[j]) ** 2 / n));
-  for (let j = 0; j < d; j++) sd[j] = Math.sqrt(sd[j]) || 1;
-  return X.map((x) => x.map((v, j) => (v - mu[j]) / sd[j]));
+  const d = X[0]?.length || 0, mu = Array(d).fill(0), sd = Array(d).fill(0), cnt = Array(d).fill(0);
+  for (const x of X) x.forEach((v, j) => { if (!Number.isNaN(v)) { mu[j] += v; cnt[j]++; } });
+  for (let j = 0; j < d; j++) mu[j] /= cnt[j] || 1;
+  for (const x of X) x.forEach((v, j) => { if (!Number.isNaN(v)) sd[j] += (v - mu[j]) ** 2; });
+  for (let j = 0; j < d; j++) sd[j] = Math.sqrt(sd[j] / (cnt[j] || 1)) || 1;
+  return X.map((x) => x.map((v, j) => (Number.isNaN(v) ? 0 : (v - mu[j]) / sd[j])));
 }
 
 export const sigmoid = (z) => 1 / (1 + Math.exp(-z));
@@ -147,7 +168,7 @@ export function periods(commits) {
  * @param files [{path,size}]  @param commits [{date,author,msg,files:[{path,ch}]}]
  * @param pretrained optional model.json contents {w,b,...}
  */
-export function predictRisk(files, commits, pretrained) {
+export function predictRisk(files, commits, pretrained, code = null) {
   const paths = files.map((f) => f.path), sizes = new Map(files.map((f) => [f.path, f.size]));
   const P = periods(commits), cs = P.cs, fixCount = cs.filter(isFix).length;
   const out = { fixCount, commits: cs.length, ok: false, reason: '', source: null };
@@ -164,9 +185,9 @@ export function predictRisk(files, commits, pretrained) {
   out.source = model ? 'pretrained' : 'repo';
 
   if (canEval) {
-    const Ste = fileStats(paths, sizes, P.AB, P.c75), Zte = zscore(Ste.map(vec)), yte = labels(paths, P.C);
+    const Ste = fileStats(paths, sizes, P.AB, P.c75, code), Zte = zscore(Ste.map(vec)), yte = labels(paths, P.C);
     if (!model) { // fit on A -> B, test on AB -> C
-      const Str = fileStats(paths, sizes, P.A, P.c50), ytr = labels(paths, P.B);
+      const Str = fileStats(paths, sizes, P.A, P.c50, code), ytr = labels(paths, P.B);
       if (ytr.some(Boolean)) {
         const m = trainLR(zscore(Str.map(vec)), ytr);
         out.eval = evalOn(m, Zte, yte, Ste);
@@ -179,7 +200,7 @@ export function predictRisk(files, commits, pretrained) {
     out.reason = `Not enough bug-fix history to learn from (${fixCount} bug-fix commit${fixCount === 1 ? '' : 's'} in ${cs.length}). Add a trained model.json or analyse more history.`;
     return out;
   }
-  const S = fileStats(paths, sizes, cs, now), Z = zscore(S.map(vec));
+  const S = fileStats(paths, sizes, cs, now, code), Z = zscore(S.map(vec));
   out.risk = new Map(); out.stats = new Map(); out.contrib = new Map();
   S.forEach((s, i) => {
     out.risk.set(s.path, predict(model, Z[i]));
@@ -221,6 +242,16 @@ export function describe(key, s) {
     case 'bigc': return `${pl(s.bigc, 'large commit')} (>10 files)`;
     case 'touched': return s.churn ? 'changed in analysed history' : 'not changed in analysed history';
     case 'lauthors': return pl(s.authors, 'author');
+    case 'loc': return s.code?.known ? `${s.code.loc.toLocaleString()} lines of code` : 'code not read';
+    case 'branches': return s.code?.known ? `${pl(s.code.branches, 'decision point')} (if/for/while/…)` : 'code not read';
+    case 'perFunc': return s.code?.known ? `complexity ${s.code.perFunc.toFixed(1)} per function` : 'code not read';
+    case 'longest': return s.code?.known ? `longest indented block: ${s.code.longest} lines` : 'code not read';
+    case 'commentRatio': return s.code?.known ? `${Math.round(s.code.commentRatio * 100)}% comment lines` : 'code not read';
+    case 'fanOut': return s.code?.known ? `imports ${pl(s.code.fanOut || 0, 'file')} from this repo` : 'code not read';
+    case 'issues': return s.code?.known ? pl(s.code.issues, 'proven issue') : 'code not read';
+    case 'fanIn': return `imported by ${pl(s.code?.fanIn || 0, 'file')}`;
+    case 'hasTest': return s.code?.hasTest ? 'has a matching test file' : 'no matching test file found';
+    case 'isCode': return s.code?.code ? 'source code' : 'not source code';
     case 'recency': return s.last ? `last changed ${Math.max(0, Math.round((Date.now() - s.last) / 86400000))} days ago` : 'not changed in analysed history';
   }
 }

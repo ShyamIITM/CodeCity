@@ -176,7 +176,8 @@ export function changeImpact(paths, a, prAuthor) {
 const BRANCH = /\b(if|for|while|case|catch|elif|except|when|foreach|guard)\b|&&|\|\||\?\s*[^:?.]/g;
 const FUNC = [
   /\bfunction\b\s*\*?\s*\w*\s*\(/g, /=>\s*[{(]?/g, /^\s*(async\s+)?def\s+\w+/gm, /^\s*func\s+/gm, /^\s*(pub\s+)?(async\s+)?fn\s+\w+/gm,
-  /^\s*(public|private|protected|static|\s)*[\w<>[\],\s]+\s+\w+\s*\([^;]*\)\s*\{/gm,
+  // Java/C#/C-style method. Kept linear: no nested whitespace repetition (the old form backtracked catastrophically).
+  /^[ \t]*(?:(?:public|private|protected|internal|static|final|abstract|synchronized|override|virtual|async)[ \t]+)*[\w<>[\],.?]+[ \t]+\w+[ \t]*\([^;{}\n]*\)[ \t]*(?:throws[ \t]+[\w., \t]+)?\{/gm,
 ];
 export function analyseSource(path, text) {
   const lines = text.split('\n');
