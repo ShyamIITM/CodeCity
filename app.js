@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { predictRisk, isFix } from './risk.js';
+import { predictRisk, isFix, describe } from './risk.js';
+import { scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf } from './scan.js';
 import { advice, onboarding, people, knowledgeLoss, changeImpact, analyseSource, resolveImport, reportMarkdown, GLOSSARY, isTest } from './insights.js';
 
 const $ = (id) => document.getElementById(id);
@@ -84,7 +85,7 @@ async function pool(items, n, fn) {
 }
 
 async function loadRepo({ owner, repo, branch: wantBranch }, path, token, progress) {
-  const key = `cc3:${owner}/${repo}:${wantBranch || ''}:${path}:${token ? 'T' : 'A'}`.toLowerCase();
+  const key = `cc4:${owner}/${repo}:${wantBranch || ''}:${path}:${token ? 'T' : 'A'}`.toLowerCase();
   const cached = JSON.parse(localStorage.getItem(key) || 'null');
   if (cached && Date.now() - cached.at < DAY) { progress('Loaded from cache', 1); return cached.data; }
 
@@ -99,7 +100,7 @@ async function loadRepo({ owner, repo, branch: wantBranch }, path, token, progre
   try { tree = await gh(`/repos/${name}/git/trees/${encodeURIComponent(branch)}?recursive=1`, token); }
   catch (e) { if (e.title === 'Repository not found') throw new UserError(`Branch "${branch}" not found`, `The repository exists, but it has no branch called "${branch}".`); throw e; }
   const prefix = path ? path.replace(/^\/|\/$/g, '') + '/' : '';
-  const files = tree.tree.filter((t) => t.type === 'blob' && t.path.startsWith(prefix)).map((t) => ({ path: t.path, size: t.size || 0 }));
+  const files = tree.tree.filter((t) => t.type === 'blob' && t.path.startsWith(prefix)).map((t) => ({ path: t.path, size: t.size || 0, sha: t.sha }));
   if (!files.length) throw new UserError(prefix ? `No files in "${prefix}"` : 'No files found', prefix ? 'Check the sub-folder name (it is case-sensitive), or leave it empty.' : 'The repository appears to be empty.');
 
   const max = token ? MAX_COMMITS_TOKEN : MAX_COMMITS_ANON;
@@ -127,7 +128,7 @@ async function loadRepo({ owner, repo, branch: wantBranch }, path, token, progre
     } catch (e) { if (/limit/.test(e.title)) limited = e; return null; }
   })).filter(Boolean);
   if (!commits.length) throw limited || new UserError('Couldn’t read any commits', 'Please try again in a moment.');
-  const data = { name, branch, prefix, files, commits, truncated: !!tree.truncated, partial: !!limited };
+  const data = { name, branch, prefix, files, commits, truncated: !!tree.truncated, partial: !!limited, private: !!info.private, allPaths: tree.tree.filter((t) => t.type === 'blob').map((t) => t.path) };
   try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), data })); } catch {}
   return data;
 }
@@ -138,7 +139,7 @@ function demoData() {
   const files = [];
   for (const d of dirs) for (let i = 0, n = 4 + (rnd() * 14 | 0); i < n; i++)
     files.push({ path: `${d}/file${i}.${d === 'docs' ? 'md' : 'ts'}`, size: (200 + rnd() ** 3 * 40000) | 0 });
-  files.push({ path: 'README.md', size: 4200 }, { path: 'package.json', size: 1300 }, { path: 'CONTRIBUTING.md', size: 2600 }, { path: 'src/index.ts', size: 2400 });
+  files.push({ path: 'README.md', size: 4200 }, { path: 'package.json', size: 1300 }, { path: 'CONTRIBUTING.md', size: 2600 }, { path: 'src/index.ts', size: 2400 }, { path: '.env', size: 90 });
   const authors = ['ana', 'bo', 'chen', 'dev', 'eli'];
   const commits = [];
   const now = Date.now(), seen = new Set();
@@ -193,9 +194,8 @@ function analyse(data) {
     .map(([k, n]) => { const [a, b] = k.split('\u0000'); return { a, b, n, deg: n / Math.min(byPath.get(a).churn, byPath.get(b).churn) }; });
   const authors = new Set(data.commits.map((c) => c.author));
   // ML bug-risk prediction (see risk.js)
-  const model = predictRisk(data.files, data.commits);
-  const rv = [...model.risk.values()], rmin = Math.min(...rv), rmax = Math.max(...rv);
-  for (const f of files) { f.riskRaw = model.risk.get(f.path) ?? 0; f.risk = rmax > rmin ? (f.riskRaw - rmin) / (rmax - rmin) : 0; f.fixes = 0; }
+  const model = predictRisk(data.files, data.commits, PRETRAINED);
+  for (const f of files) { f.risk = model.ok ? model.risk.get(f.path) ?? null : null; f.fixes = 0; f.issues = null; }
   // timeline for history replay (oldest -> newest)
   const timeline = [...data.commits].sort((a, b) => a.date - b.date);
   for (const f of files) { f.touch = []; f.born = -1; }
@@ -290,19 +290,30 @@ const ramps = {
   age: ['#f0883e', '#9ecae1', '#3a4a6b'], owners: ['#e63946', '#f4d35e', '#52b788'],
   risk: ['#1f6f8b', '#c9a227', '#ff2e4c'], heat: ['#2a3140', '#f0883e', '#fff3b0'],
 };
+const ISSUE_COL = { none: '#2f7d5b', info: '#4c6a88', low: '#c9a227', medium: '#f0883e', high: '#ff2e4c', pending: '#3a4250' };
+const NA_COL = '#3a4250';
 const rampColor = (name, t) => {
   const r = ramps[name].map((c) => new THREE.Color(c)); t = Math.max(0, Math.min(1, t));
   return t < 0.5 ? r[0].clone().lerp(r[1], t * 2) : r[1].clone().lerp(r[2], (t - 0.5) * 2);
 };
 function metricT(f, by) {
   const a = state.analysis;
-  if (by === 'risk') return f.risk;
+  if (by === 'risk') return f.risk ?? -1;
   if (by === 'hotspot') return f.hotspot;
   if (by === 'churn') return Math.log1p(f.churn) / Math.log1p(a.maxChurn);
   if (by === 'age') return f.last ? (Date.now() - f.last) / (Date.now() - a.oldest + 1) : 1;
   if (by === 'owners') return f.churn ? Math.min(1, (f.bus - 1) / 3) : 0.5;
 }
 function legend(by) {
+  if (by === 'issues') {
+    const sc = state.scan, done = sc && sc.done;
+    $('legend').innerHTML = `<div class="t">Proven issues${done ? '' : ' · scanning…'}</div><div class="chips">${[['high', 'High'], ['medium', 'Medium'], ['low', 'Low'], ['info', 'Info'], ['none', 'None found'], ['pending', 'Not scanned']].map(([k, l]) => `<span><i style="background:${ISSUE_COL[k]}"></i>${l}</span>`).join('')}</div>`;
+    return;
+  }
+  if (by === 'risk' && !state.analysis.model.ok) {
+    $('legend').innerHTML = `<div class="t">Predicted bug risk</div><div class="na">No prediction — ${state.analysis.model.commits} commit${state.analysis.model.commits === 1 ? '' : 's'} is too little history. See “Proven issues”.</div>`;
+    return;
+  }
   const lbl = { heat: ['quiet', 'just changed'], risk: ['low', 'high'], hotspot: ['cold', 'hot'], churn: ['0', `${state.analysis.maxChurn}`], age: ['recent', 'old'], owners: ['1 owner', '4+ owners'] }[by];
   const title = { heat: 'Recent activity', risk: 'Predicted bug risk', hotspot: 'Hotspot (churn × size)', churn: 'Commits', age: 'Last change', owners: 'Bus factor' }[by];
   $('legend').innerHTML = `<div class="t">${title}</div><div class="bar" style="background:linear-gradient(90deg,${ramps[by].join(',')})"></div><div class="ends"><span>${lbl[0]}</span><span>${lbl[1]}</span></div>`;
@@ -326,6 +337,9 @@ function buildCity() {
   // buildings
   const bm = new THREE.InstancedMesh(box, new THREE.MeshLambertMaterial(), lots.length);
   group.add(bm);
+  const cone = new THREE.ConeGeometry(0.6, 1, 4); cone.translate(0, 0.5, 0); cone.rotateX(Math.PI);  cone.translate(0, 1, 0);
+  const mk = new THREE.InstancedMesh(cone, new THREE.MeshBasicMaterial(), lots.length);
+  mk.raycast = () => {}; group.add(mk);
   const maxLoc = Math.max(...lots.map((l) => l.f.loc)), maxChurn = analysis.maxChurn;
   const depthOf = new Map(); plots.forEach((p) => p.node.files.forEach((f) => depthOf.set(f.path, p.depth)));
   lots.forEach((l) => {
@@ -333,7 +347,7 @@ function buildCity() {
     l.bw = Math.max(0.3, l.w - 2 * m); l.bd = Math.max(0.3, l.h - 2 * m);
     l.cx = l.x + l.w / 2; l.cz = l.y + l.h / 2; l.base = (depthOf.get(l.f.path) + 1) * 0.6;
   });
-  city = { group, bm, lots, plots, arcs: null, maxLoc, maxChurn, index: new Map(lots.map((l, i) => [l.f.path, i])) };
+  city = { group, bm, mk, lots, plots, arcs: null, maxLoc, maxChurn, index: new Map(lots.map((l, i) => [l.f.path, i])) };
   scene.add(group);
   restyle();
   fitCamera();
@@ -355,12 +369,22 @@ function restyle() {
     l.ht = hidden ? 0.001 : flat ? 0.8 : 1 + t * 90;
     m4.makeScale(hidden ? 0.001 : l.bw, l.ht, hidden ? 0.001 : l.bd).setPosition(l.cx, l.base, l.cz);
     city.bm.setMatrixAt(i, m4);
-    const c = rampColor(by, live ? heat : metricT(f, by));
+    let c;
+    if (live) c = rampColor('heat', heat);
+    else if (by === 'issues') c = new THREE.Color(ISSUE_COL[!f.issues ? 'pending' : f.issues.max || 'none']);
+    else if (by === 'risk' && f.risk == null) c = new THREE.Color(NA_COL);
+    else c = rampColor(by, metricT(f, by));
+    // roof marker for files with high/medium proven issues
+    const mk = !live && f.issues && (f.issues.high || f.issues.medium);
+    m4.makeScale(mk ? Math.min(l.bw, l.bd) * 0.5 : 0.0001, mk ? 3 : 0.0001, mk ? Math.min(l.bw, l.bd) * 0.5 : 0.0001).setPosition(l.cx, l.base + l.ht + 0.6, l.cz);
+    city.mk.setMatrixAt(i, m4);
+    city.mk.setColorAt(i, new THREE.Color(f.issues?.high ? ISSUE_COL.high : ISSUE_COL.medium));
     if (focus && !live) { const fc = focus.get(f.path); if (fc) c.set(fc); else c.multiplyScalar(0.16); }
     if (i === selected) c.set('#ffffff');
     city.bm.setColorAt(i, c);
   });
   city.bm.instanceMatrix.needsUpdate = true; city.bm.instanceColor.needsUpdate = true;
+  city.mk.instanceMatrix.needsUpdate = true; if (city.mk.instanceColor) city.mk.instanceColor.needsUpdate = true;
   city.bm.computeBoundingSphere();
   legend(by);
   if (!live || !playing) drawArcs();
@@ -428,7 +452,8 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const i = pick(e);
   if (i < 0) { tip.style.display = 'none'; return; }
   const f = city.lots[i].f;
-  tip.innerHTML = `<b>${esc(f.path)}</b><br>~${f.loc} LOC · ${f.churn} commits · ${f.owners} authors`;
+  const pl = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  tip.innerHTML = `<b>${esc(f.path)}</b><br>~${f.loc} lines · ${pl(f.churn, 'commit')} · ${pl(f.owners, 'author')}${f.issues ? ` · <span style="color:${ISSUE_COL[f.issues.max || 'none']}">${f.issues.list.length ? pl(f.issues.list.length, 'issue') : 'no issues'}</span>` : ''}`;
   tip.style.display = 'block'; tip.style.left = e.clientX + 14 + 'px'; tip.style.top = e.clientY + 10 + 'px';
 });
 renderer.domElement.addEventListener('pointerleave', () => (tip.style.display = 'none'));
@@ -468,22 +493,26 @@ function select(i, fly) {
       <a class="btn" href="https://github.com/${state.data.name}/blob/${state.data.branch}/${f.path}" target="_blank" rel="noopener">Open on GitHub ↗</a>
     </div>
     <div class="tiles">
-      ${tile('Bug risk', Math.round(f.risk * 100), lvl(f.risk, 0.7, 0.4), 'Predicted bug risk')}
+      ${tile('Issues', f.issues ? f.issues.list.length : '…', f.issues?.high ? 'hi' : f.issues?.medium ? 'mid' : f.issues ? 'lo' : '', 'Proven issues')}
+      ${tile('Bug risk', f.risk == null ? 'n/a' : Math.round(f.risk * 100), f.risk == null ? '' : lvl(f.risk, 0.7, 0.4), 'Predicted bug risk')}
       ${tile('Hotspot', Math.round(f.hotspot * 100), lvl(f.hotspot, 0.6, 0.3), 'Hotspot')}
       ${tile('Bus factor', f.churn ? f.bus : '–', f.churn >= 4 && f.bus === 1 ? 'hi' : '', 'Bus factor')}
       ${tile('Commits', f.churn, '', 'Churn')}
       ${tile('Bug fixes', f.fixes, f.fixes >= 3 ? 'mid' : '', 'Bug-fix commit')}
-      ${tile('Last change', ago(f.last), '', 'Age')}
     </div>
-    <h3>What this means for you</h3><ul class="adv">${adv}</ul>
+    <div id="inspIssues">${inspectorIssuesHtml(f)}</div>
+    <div class="sub"><h3>What this means for you</h3><ul class="adv">${adv}</ul></div>
+    ${riskExplainHtml(f)}
     <div class="sub"><h3>Details</h3><table>
       <tr><td${g('Est. LOC')}>Size</td><td>${(f.size / 1024).toFixed(1)} KB · ~${f.loc} lines</td></tr>
       <tr><td>Lines changed</td><td>${f.lines.toLocaleString()}</td></tr>
+      <tr><td${g('Age')}>Last change</td><td>${ago(f.last)}</td></tr>
       <tr><td>Top authors</td><td>${f.top.map(([n, c]) => `${esc(n)} (${c})`).join(', ') || '–'}</td></tr></table></div>
     ${coupled ? `<div class="sub"><h3${g('Coupling')}>Usually changes together with</h3><ul class="lst">${coupled}</ul></div>` : ''}
     ${recent ? `<div class="sub"><h3>Recent commits</h3><ul class="lst">${recent}</ul></div>` : ''}`;
   linkFiles($('inspector'));
-  $('bCode').onclick = () => openCode(f.path);
+  $('bCode').onclick = () => openCode(f.path, f.issues?.list.slice().sort((a, b) => SEV[b.sev] - SEV[a.sev])[0]?.line);
+  refreshInspectorIssues();
   $('bBlast').onclick = () => runImpact([f.path], null, `Blast radius of ${name}`);
   $('bOwn').onclick = () => { showTab('people'); const top = f.top[0]?.[0]; if (top) focusAuthor(top); };
   $('inspector').parentElement.scrollTop = 0;
@@ -512,20 +541,32 @@ function showStats() {
 
 function showModel() {
   const m = state.analysis.model, el = $('model');
-  const pct = (v) => (isNaN(v) ? '–' : (v * 100).toFixed(0) + '%');
-  let html = `<h3>Bug-risk model</h3><table><tr><td>Bug-fix commits found</td><td>${m.fixCount} / ${m.commits}</td></tr>`;
-  if (m.eval) {
-    const e = m.eval, win = e.auc > e.baseAuc;
-    html += `<tr><td>Forward-test AUC</td><td class="${win ? 'good' : 'bad'}">${e.auc.toFixed(2)}</td></tr>
-      <tr><td>Churn-only baseline AUC</td><td>${e.baseAuc.toFixed(2)}</td></tr>
-      <tr><td>Precision@10 (model)</td><td>${pct(e.p10)}</td></tr>
-      <tr><td>Precision@10 (baseline)</td><td>${pct(e.baseP10)}</td></tr>
-      <tr><td>Random guess would hit</td><td>${pct(e.prevalence)}</td></tr></table>`;
-    const mx = Math.max(...m.weights.map((w) => Math.abs(w[1])));
-    html += `<h3 style="margin-top:16px">What drives risk</h3>` + m.weights.map(([n, w]) =>
-      `<div class="w"><span>${n}</span><i style="width:${(Math.abs(w) / mx) * 100}px;background:${w > 0 ? '#ff7b72' : '#58a6ff'}"></i></div>`).join('');
-    html += `<p>Logistic regression trained on history up to the 50% mark to predict bug fixes in 50–75%, then tested on the newest 25% it never saw (${e.testCommits} commits). Red bars raise risk, blue lower it.</p>`;
-  } else html += `</table><p>${m.reason} Showing a heuristic risk score instead.</p>`;
+  const pct = (v) => (v == null || isNaN(v) ? '–' : (v * 100).toFixed(0) + '%');
+  const L = PRETRAINED?.loro;
+  const src = m.source === 'pretrained' && PRETRAINED
+    ? `Pre-trained on ${PRETRAINED.repos} public repositories (${(PRETRAINED.commits || 0).toLocaleString()} commits, ${PRETRAINED.date}).`
+    : 'Fitted on this repository’s own history (no pre-trained model.json loaded).';
+  const card = m.source === 'pretrained' && L ? `<details class="mcard"><summary>Model card · AUC ${L.auc.toFixed(2)} on unseen repos (commit-count baseline ${L.baseAuc.toFixed(2)})</summary>
+    <p>${esc(PRETRAINED.method || '')}</p><p>Beats the commit-count baseline on ${L.beatsBaseline} of ${PRETRAINED.repos} repositories. Top-10 hit rate ${pct(L.p10)} (baseline ${pct(L.baseP10)}).</p>
+    <table class="loro"><tr><th>Held-out repo</th><th>AUC</th><th>Baseline</th></tr>${L.perRepo.map((r) =>
+      `<tr><td><a href="https://github.com/${esc(r.repo)}" target="_blank" rel="noopener">${esc(r.repo)}</a></td><td class="${r.auc > r.baseAuc ? 'good' : 'bad'}">${r.auc.toFixed(2)}</td><td>${r.baseAuc.toFixed(2)}</td></tr>`).join('')}</table>
+    <p>Limits: bug fixes are detected from commit messages, so repos that don't write "fix" in messages are under-counted. A high score means "statistically likely to need a fix", never "has a bug" — the Issues tab is for proven problems.</p></details>` : '';
+  let html = `<h3>Bug-risk prediction</h3><table>
+    <tr><td>History analysed</td><td>${m.commits} commit${m.commits === 1 ? '' : 's'}</td></tr>
+    <tr><td>Bug-fix commits found</td><td>${m.fixCount}</td></tr>`;
+  if (!m.ok) { el.innerHTML = html + `</table><p class="na-box">${esc(m.reason)}</p>`; return; }
+  if (m.eval && !isNaN(m.eval.auc)) {
+    const e = m.eval, win = e.auc > e.baseAuc + 0.02, weak = +e.auc.toFixed(2) < 0.6;
+    html += `<tr><td title="${esc(GLOSSARY.AUC)}">Tested on this repo (AUC)</td><td class="${weak ? 'bad' : win ? 'good' : ''}">${e.auc.toFixed(2)}${weak ? ' · weak' : ''}</td></tr>
+      <tr><td>Baseline: commit count only</td><td>${e.baseAuc.toFixed(2)}</td></tr>
+      <tr><td>Top-10 hit rate (model)</td><td>${pct(e.p10)}</td></tr>
+      <tr><td>Random pick would hit</td><td>${pct(e.prevalence)}</td></tr></table>
+      <p>Test: the model scored files using only the older ${e.trainCommits + e.labelCommits} commits, then we checked which files really got bug fixes in the newest ${e.testCommits} commits (${e.positives} files did).${weak ? ' <b>Result is weak for this repo — treat the scores as a rough guide.</b>' : ''}</p>`;
+  } else html += `</table><p>Not enough bug-fix history in this repo to test the model here (needs ≥${30} commits and ≥6 fixes).</p>`;
+  const mx = Math.max(...m.weights.map((w) => Math.abs(w[1])));
+  html += `<h3 style="margin-top:14px">What the model learned</h3>` + m.weights.map(([n, w]) =>
+    `<div class="w"><span>${esc(n)}</span><i style="width:${(Math.abs(w) / mx) * 100}px;background:${w > 0 ? 'var(--red)' : 'var(--blue)'}"></i></div>`).join('');
+  html += `<p>${src} Click any building to see exactly which of these facts drove its score, with links to the commits.</p>` + card;
   el.innerHTML = html;
 }
 
@@ -552,6 +593,217 @@ $('play').onclick = () => {
     if (+r.value >= +r.max) $('play').click();
   }, 50);
 };
+
+// ---------------------------------------------------------------- evidence scan (proven issues)
+let PRETRAINED = null;
+const pretrainedReady = fetch('model.json').then((r) => (r.ok ? r.json() : null)).then((j) => (PRETRAINED = j && Array.isArray(j.w) ? j : null)).catch(() => null);
+let scanWorker = null, scanSeq = 0;
+const workerCalls = new Map();
+function scanInWorker(path, text) {
+  if (!scanWorker) {
+    scanWorker = new Worker(new URL('./scan.worker.js', import.meta.url), { type: 'module' });
+    scanWorker.onmessage = (e) => { const cb = workerCalls.get(e.data.id); workerCalls.delete(e.data.id); cb?.(e.data.findings); };
+  }
+  const id = ++scanSeq;
+  return new Promise((res) => { workerCalls.set(id, res); scanWorker.postMessage({ id, path, text }); });
+}
+const textCache = new Map();
+async function fetchText(path, size) {
+  const k = state.data.name + '@' + state.data.branch + ':' + path;
+  if (textCache.has(k)) return textCache.get(k);
+  let text;
+  if (state.data.name.startsWith('demo/')) text = demoText(path);
+  else {
+    const token = getToken(), enc = path.split('/').map(encodeURIComponent).join('/');
+    // Public repos: raw.githubusercontent.com does not count against the API rate limit.
+    const r = state.data.private
+      ? await fetch(`https://api.github.com/repos/${state.data.name}/contents/${enc}?ref=${encodeURIComponent(state.data.branch)}`, { headers: { Accept: 'application/vnd.github.raw', ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
+      : await fetch(`https://raw.githubusercontent.com/${state.data.name}/${encodeURIComponent(state.data.branch)}/${enc}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    text = await r.text();
+  }
+  if (textCache.size > 400) textCache.delete(textCache.keys().next().value);
+  textCache.set(k, text);
+  return text;
+}
+
+async function startScan() {
+  const run = ++scanRun, data = state.data, a = state.analysis;
+  const cands = data.files.map((f) => ({ f, p: scanPriority(f.path, f.size) })).filter((x) => x.p >= 0).sort((x, y) => y.p - x.p);
+  const limit = data.private && !getToken() ? 0 : 2500;
+  const todo = cands.slice(0, limit);
+  const sc = state.scan = { run, total: todo.length, done: false, scanned: 0, failed: 0, skipped: cands.length - todo.length, findings: [], deps: { status: 'pending' } };
+  // path-only checks (keys, node_modules) for every file, plus repo-level checks
+  for (const f of data.allPaths || data.files.map((x) => x.path)) {
+    if (/(^|\/)(id_rsa|id_dsa|id_ecdsa|id_ed25519)$|\.(pem|key|p12|pfx|keystore|jks)$/i.test(f)) sc.findings.push({ rule: 'key-file-committed', sev: 'high', conf: 'certain', file: f, line: 0, snippet: '' });
+  }
+  if ((data.allPaths || []).some((p) => /(^|\/)node_modules\//.test(p))) sc.findings.push({ rule: 'deps-committed', sev: 'medium', conf: 'certain', file: (data.allPaths.find((p) => /node_modules\//.test(p)).match(/^(.*?node_modules)\//) || [])[1] || 'node_modules', line: 0, snippet: '' });
+  for (const f of scanRepo(data.allPaths || data.files.map((x) => x.path))) sc.findings.push({ ...f, conf: confidenceOf(f.rule) });
+  updateScanUI();
+  const manifests = [];
+  let lastUi = 0;
+  await pool(todo, 8, async ({ f }) => {
+    if (run !== scanRun) return;
+    try {
+      const text = await fetchText(f.path, f.size);
+      if (run !== scanRun) return;
+      if (/(^|\/)(package(-lock)?\.json|requirements[^/]*\.txt|go\.mod|pubspec\.lock|Gemfile\.lock|composer\.lock|Cargo\.lock|pom\.xml)$/.test(f.path)) manifests.push({ path: f.path, text });
+      const found = (await scanInWorker(f.path, text)).filter((x) => x.rule !== 'key-file-committed' && x.rule !== 'deps-committed');
+      sc.findings.push(...found);
+    } catch { sc.failed++; }
+    sc.scanned++;
+    if (performance.now() - lastUi > 400) { lastUi = performance.now(); applyFindings(); updateScanUI(); }
+  });
+  if (run !== scanRun) return;
+  // dependency vulnerabilities (OSV.dev)
+  const deps = parseManifests(manifests);
+  sc.deps = { status: deps.length ? 'checking' : 'none', count: deps.length };
+  updateScanUI();
+  if (deps.length && !data.name.startsWith('demo/')) {
+    try { const v = await checkVulnerabilities(deps); sc.findings.push(...v.map((x) => ({ ...x, conf: 'certain' }))); sc.deps = { status: 'ok', count: deps.length, vulns: v.length }; }
+    catch (e) { sc.deps = { status: 'error', count: deps.length, error: e.message }; }
+  } else if (deps.length) sc.deps = { status: 'demo', count: deps.length };
+  if (run !== scanRun) return;
+  sc.done = true;
+  applyFindings(); updateScanUI(); showReport();
+  status(`Scan complete: ${countBy(visibleFindings()).total} proven issue${countBy(visibleFindings()).total === 1 ? '' : 's'} in ${sc.scanned} files`, false, true);
+}
+let scanRun = 0;
+
+const dismissKey = () => 'cc:dismiss:' + state.data.name;
+const dismissed = () => new Set(JSON.parse(localStorage.getItem(dismissKey()) || '[]'));
+const fid = (x) => `${x.rule}|${x.file}|${x.line}|${x.advisory || ''}`;
+function visibleFindings() {
+  const d = dismissed();
+  return (state.scan?.findings || []).filter((x) => !d.has(fid(x)));
+}
+const countBy = (xs) => { const c = { high: 0, medium: 0, low: 0, info: 0, total: xs.length }; for (const x of xs) c[x.sev]++; return c; };
+
+/** attach per-file issue counts to buildings */
+function applyFindings() {
+  const a = state.analysis, sc = state.scan; if (!sc) return;
+  const scannedPaths = new Set();
+  for (const f of a.files) f.issues = null;
+  const fileSet = new Set(a.files.map((f) => f.path));
+  for (const x of visibleFindings()) {
+    const f = a.byPath.get(x.file); if (!f) continue;
+    f.issues ||= { high: 0, medium: 0, low: 0, info: 0, list: [], max: null };
+    f.issues[x.sev]++; f.issues.list.push(x);
+    if (!f.issues.max || SEV[x.sev] > SEV[f.issues.max]) f.issues.max = x.sev;
+  }
+  // mark scanned files without findings as clean
+  const done = new Set(sc.findings.map((x) => x.file));
+  if (sc.done) for (const f of a.files) if (!f.issues && scanPriority(f.path, f.size) >= 0) f.issues = { high: 0, medium: 0, low: 0, info: 0, list: [], max: 'none' };
+  restyle();
+  if (selected >= 0) refreshInspectorIssues();
+}
+
+function updateScanUI() { showIssues(); }
+
+// ---------------------------------------------------------------- Issues tab
+const SEV_LABEL = { high: 'High', medium: 'Medium', low: 'Low', info: 'Info' };
+const CONF_LABEL = { certain: 'Certain', likely: 'Likely', check: 'Needs review' };
+const CONF_HINT = {
+  certain: 'The matched code is itself the problem (e.g. a committed key, a parse error, an empty catch).',
+  likely: 'A known-dangerous pattern; almost always a real problem, but check the context.',
+  check: 'Worth a human look; the pattern can be safe depending on where the value comes from.',
+};
+const issueFilter = { sev: new Set(['high', 'medium', 'low']), conf: 'all', q: '' };
+function showIssues() {
+  const el = $('tab-issues'); if (!el || !state?.scan) return;
+  const sc = state.scan, all = visibleFindings();
+  const c = countBy(all);
+  const list = all.filter((x) => issueFilter.sev.has(x.sev) && (issueFilter.conf === 'all' || (issueFilter.conf === 'certain' ? x.conf === 'certain' : x.conf !== 'check'))
+    && (!issueFilter.q || (x.file + ' ' + (ruleInfo(x.rule)?.title || '') + ' ' + (x.detail || '')).toLowerCase().includes(issueFilter.q)));
+  const groups = new Map();
+  for (const x of list) { const g = groups.get(x.rule) || []; g.push(x); groups.set(x.rule, g); }
+  const ordered = [...groups.entries()].sort((a, b) => SEV[b[1][0].sev] - SEV[a[1][0].sev] || b[1].length - a[1].length);
+  const pct = sc.total ? Math.round((sc.scanned / sc.total) * 100) : 100;
+  const depLine = { pending: 'Dependency check waits for the scan…', checking: `Checking ${sc.deps.count} dependencies against OSV.dev…`, none: 'No dependency lockfiles/manifests found.',
+    ok: `${sc.deps.count} dependencies checked against the OSV.dev vulnerability database: ${sc.deps.vulns} known vulnerabilit${sc.deps.vulns === 1 ? 'y' : 'ies'}.`,
+    error: `Dependency check unavailable (${esc(sc.deps.error || '')}). You can check manually at <a target="_blank" rel="noopener" href="https://osv.dev">osv.dev</a>.`,
+    demo: 'Dependency vulnerability lookup runs on real repositories only.' }[sc.deps.status];
+  const scrollTop = el.scrollTop;
+  el.innerHTML = `
+  <section>
+    <h3>Proven issues · ${esc(state.data.name)}</h3>
+    <div class="tiles four">
+      ${['high', 'medium', 'low', 'info'].map((k) => `<button class="tile sevtile ${k} ${issueFilter.sev.has(k) ? 'on' : ''}" data-sev="${k}"><div class="v">${c[k]}</div><div class="k">${SEV_LABEL[k]}</div></button>`).join('')}
+    </div>
+    ${sc.done ? `<p class="hint">Scanned ${sc.scanned} file${sc.scanned === 1 ? '' : 's'}${sc.failed ? ` (${sc.failed} could not be read)` : ''}${sc.skipped ? ` · ${sc.skipped} skipped (binary/vendored or over limit)` : ''}. Every item below shows the exact line and the public rule (CWE) it breaks.</p>`
+      : sc.total ? `<div class="prog"><i style="width:${pct}%"></i></div><p class="hint">Scanning ${sc.scanned} / ${sc.total} files…</p>` : `<p class="hint">${state.data.private && !getToken() ? 'Add a token to scan this private repo.' : 'Nothing to scan.'}</p>`}
+    <p class="hint">${depLine}</p>
+    <div class="filters">
+      <input id="issueQ" placeholder="Filter by file or rule…" value="${esc(issueFilter.q)}">
+      <select id="issueConf"><option value="all">All confidence</option><option value="likely">Certain + likely</option><option value="certain">Certain only</option></select>
+    </div>
+    <div class="conf-key">${Object.entries(CONF_LABEL).map(([k, l]) => `<span class="conf ${k}" title="${esc(CONF_HINT[k])}">${l}</span>`).join('')}<span class="muted">hover for meaning</span></div>
+  </section>
+  ${ordered.length ? ordered.map(([rid, xs]) => {
+    const r = ruleInfo(rid) || { title: rid, why: '', fix: '' };
+    return `<section class="rule">
+      <div class="rule-head"><span class="pill sev-${xs[0].sev}">${SEV_LABEL[xs[0].sev]}</span><span class="conf ${xs[0].conf}" title="${esc(CONF_HINT[xs[0].conf])}">${CONF_LABEL[xs[0].conf]}</span><b>${esc(r.title)}</b><span class="count">${xs.length}</span></div>
+      <p class="why"><b>Why it matters:</b> ${esc(r.why)}</p>
+      <p class="why"><b>How to fix:</b> ${esc(r.fix)}${r.cwe ? ` <a target="_blank" rel="noopener" href="${cweUrl(r.cwe)}">CWE-${r.cwe} ↗</a>` : ''}</p>
+      <ul class="occ">${xs.slice(0, 40).map((x) => `<li>
+        <div class="loc"><span class="f" data-open="${esc(x.file)}" data-line="${x.line}">${esc(x.file)}${x.line ? ':' + x.line : ''}</span><button class="x" data-dismiss="${esc(fid(x))}" title="Mark as not a problem">Not a problem</button></div>
+        ${x.snippet ? `<code class="snip">${esc(x.snippet)}</code>` : ''}
+        ${x.detail ? `<small>${x.advisory ? `<a target="_blank" rel="noopener" href="https://osv.dev/vulnerability/${esc(x.advisory)}">${esc(x.detail)} ↗</a>` : esc(x.detail)}</small>` : ''}</li>`).join('')}
+        ${xs.length > 40 ? `<li class="muted">…and ${xs.length - 40} more (filter by file to narrow down)</li>` : ''}</ul>
+    </section>`;
+  }).join('') : `<section><div class="empty"><b>✓</b>${sc.done ? 'No issues match these filters.' : 'Nothing found yet…'}</div></section>`}
+  ${dismissed().size ? `<section><button id="undismiss" class="btn sm">Restore ${dismissed().size} dismissed item(s)</button></section>` : ''}
+  <section><div class="grid2"><button id="issuesCopy" class="btn">Copy as GitHub checklist</button><button id="issuesColor" class="btn">Colour city by issues</button></div></section>`;
+  el.scrollTop = scrollTop;
+  $('issueConf').value = issueFilter.conf;
+  $('issueConf').onchange = (e) => { issueFilter.conf = e.target.value; showIssues(); };
+  $('issueQ').oninput = (e) => { issueFilter.q = e.target.value.toLowerCase(); clearTimeout(showIssues.t); showIssues.t = setTimeout(() => { showIssues(); $('issueQ').focus(); $('issueQ').setSelectionRange(99, 99); }, 250); };
+  el.querySelectorAll('[data-sev]').forEach((b) => (b.onclick = () => { const k = b.dataset.sev; issueFilter.sev.has(k) ? issueFilter.sev.delete(k) : issueFilter.sev.add(k); showIssues(); }));
+  el.querySelectorAll('[data-open]').forEach((s2) => (s2.onclick = () => { const k = city.index.get(s2.dataset.open); if (k !== undefined) { selected = k; restyle(); flyTo(k); } openCode(s2.dataset.open, +s2.dataset.line); }));
+  el.querySelectorAll('[data-dismiss]').forEach((b) => (b.onclick = () => { const d = dismissed(); d.add(b.dataset.dismiss); localStorage.setItem(dismissKey(), JSON.stringify([...d])); applyFindings(); showIssues(); }));
+  if ($('undismiss')) $('undismiss').onclick = () => { localStorage.removeItem(dismissKey()); applyFindings(); showIssues(); };
+  $('issuesColor').onclick = () => { $('colorBy').value = 'issues'; restyle(); };
+  $('issuesCopy').onclick = () => {
+    const md = [`## CodeCity proven issues — ${state.data.name}`, '', ...ordered.flatMap(([rid, xs]) => {
+      const r = ruleInfo(rid); return [`### ${SEV_LABEL[xs[0].sev]}: ${r.title} (${xs.length})`, `${r.why} **Fix:** ${r.fix}${r.cwe ? ` ([CWE-${r.cwe}](${cweUrl(r.cwe)}))` : ''}`, '',
+        ...xs.map((x) => `- [ ] \`${x.file}${x.line ? ':' + x.line : ''}\`${x.detail ? ' — ' + x.detail : ''}`), ''];
+    })].join('\n');
+    navigator.clipboard?.writeText(md); $('issuesCopy').textContent = '✓ Copied';
+  };
+  // tab badge
+  const b = document.querySelector('#tabs [data-tab=issues] .badge');
+  if (b) { const hi = c.high + c.medium; b.textContent = hi || ''; b.hidden = !hi; }
+}
+
+function refreshInspectorIssues() {
+  const box = $('inspIssues'); if (!box) return;
+  const f = city.lots[selected]?.f; if (!f) return;
+  box.innerHTML = inspectorIssuesHtml(f);
+  box.querySelectorAll('[data-open]').forEach((s2) => (s2.onclick = () => openCode(s2.dataset.open, +s2.dataset.line)));
+}
+function inspectorIssuesHtml(f) {
+  if (!state.scan) return '';
+  if (!f.issues) return `<h3>Proven issues</h3><p class="hint">${state.scan.done ? 'This file was not scanned (binary, vendored or too large).' : 'Scanning…'}</p>`;
+  const xs = [...f.issues.list].sort((a, b) => SEV[b.sev] - SEV[a.sev] || a.line - b.line);
+  if (!xs.length) return `<h3>Proven issues</h3><p class="hint ok">✓ No rule violations found in this file.</p>`;
+  return `<h3>Proven issues (${xs.length})</h3><ul class="occ">${xs.slice(0, 12).map((x) => `<li>
+    <div class="loc"><span class="pill sev-${x.sev}">${SEV_LABEL[x.sev]}</span> <span class="f" data-open="${esc(x.file)}" data-line="${x.line}">${esc(ruleInfo(x.rule)?.title || x.rule)}${x.line ? ' · line ' + x.line : ''}</span></div>
+    ${x.snippet ? `<code class="snip">${esc(x.snippet)}</code>` : ''}${x.detail ? `<small>${esc(x.detail)}</small>` : ''}</li>`).join('')}</ul>
+    ${xs.length > 12 ? `<p class="hint">+${xs.length - 12} more in the Issues tab.</p>` : ''}`;
+}
+
+function riskExplainHtml(f) {
+  const m = state.analysis.model;
+  if (!m.ok) return `<div class="sub"><h3>Predicted bug risk</h3><p class="hint">${esc(m.reason)}</p></div>`;
+  const parts = m.contrib.get(f.path) || [], st = m.stats.get(f.path);
+  const mx = Math.max(1e-9, ...parts.map((p) => Math.abs(p.c)));
+  const fixes = st.fixes.slice().sort((a, b) => b.date - a.date);
+  return `<div class="sub"><h3 title="${esc(GLOSSARY['Predicted bug risk'])}">Why the risk score is ${Math.round(f.risk * 100)}</h3>
+    <p class="hint">Each bar is one measured fact about this file compared with the rest of this repo. Red pushes risk up, blue pulls it down.</p>
+    ${parts.slice(0, 6).map((p) => `<div class="why-row"><span>${esc(describe(p.key, st))}</span><i style="width:${(Math.abs(p.c) / mx) * 90}px;background:${p.c > 0 ? 'var(--red)' : 'var(--blue)'}"></i></div>`).join('')}
+    ${fixes.length ? `<h3 style="margin-top:12px">Evidence: bug-fix commits on this file</h3><ul class="lst">${fixes.slice(0, 6).map((c) => `<li><a target="_blank" rel="noopener" href="https://github.com/${esc(state.data.name)}/commit/${esc(c.sha)}">${esc(c.msg)} ↗</a><small><code>${esc(c.sha)}</code> · ${esc(c.author)} · ${new Date(c.date).toISOString().slice(0, 10)}</small></li>`).join('')}</ul>` : ''}
+  </div>`;
+}
 
 // ---------------------------------------------------------------- tabs
 function showTab(name) {
@@ -583,9 +835,10 @@ function showStart() {
     <button id="tour" class="btn block">Take the guided tour →</button></section>
   <section><h3>2 · How the code is organised</h3><ul class="lst">${ob.districts.slice(0, 10).map((d) => `<li><b>${esc(d.name)}${d.name.startsWith("(") ? "" : "/"}</b> — ${esc(d.purpose)}<small>${d.files} files · ${pct(d.share)} of the code${d.recent ? ` · ${d.recent} changed in last 30 days` : ''}</small></li>`).join('')}</ul></section>
   <section><h3>3 · Good first files to read or change</h3><p class="hint">Small, low-risk, actively maintained code — ideal for a first contribution.</p>
-    <ul class="lst">${ob.firsts.map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>~${f.loc} lines · risk ${(f.risk * 100).toFixed(0)}/100 · ${f.owners} author(s)</small></li>`).join('') || '<li>Not enough history yet.</li>'}</ul></section>
+    <ul class="lst">${ob.firsts.map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>~${f.loc} lines${f.risk == null ? '' : ` · risk ${Math.round(f.risk * 100)}/100`} · ${f.owners} author${f.owners === 1 ? '' : 's'}</small></li>`).join('') || '<li>Not enough history yet.</li>'}</ul></section>
   <section><h3>4 · Be careful here</h3><p class="hint">Highest predicted bug risk — ask a maintainer before changing.</p>
-    <ul class="lst">${[...a.files].sort((x, y) => y.risk - x.risk).slice(0, 5).map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>risk ${(f.risk * 100).toFixed(0)}/100 · ask ${esc(f.top[0]?.[0] || '–')}</small></li>`).join('')}</ul></section>
+    <ul class="lst">${[...a.files].sort((x, y) => (y.risk ?? 0) - (x.risk ?? 0) || y.hotspot - x.hotspot).slice(0, 5).map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>${f.risk == null ? `${f.churn} commit${f.churn === 1 ? '' : 's'}` : `risk ${Math.round(f.risk * 100)}/100`} · ask ${esc(f.top[0]?.[0] || '–')}</small></li>`).join('')}</ul>
+    <p class="hint">See the Issues tab for problems proven line-by-line.</p></section>
   <section><h3>Glossary</h3><dl class="gl">${Object.entries(GLOSSARY).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>`;
   linkFiles($('tab-start'));
   $('tour').onclick = tour;
@@ -656,11 +909,12 @@ function runImpact(paths, pr, label) {
     <h3>Review checklist</h3><ul class="adv">
       ${r.impacted.length ? `<li class="high">${r.impacted.length} file(s) usually change together with these but are <b>not</b> in this change — check they don't need updating too.</li>` : '<li class="ok">No forgotten co-change partners detected.</li>'}
       ${r.missingTests.length ? `<li class="med">Tests exist for ${r.missingTests.length} changed file(s) but weren't updated: ${r.missingTests.map((p) => esc(p.split('/').pop())).join(', ')}.</li>` : ''}
+      ${r.proven.length ? `<li class="high">${r.proven.length} proven issue(s) in the changed files (${[...new Set(r.proven.map((x) => ruleInfo(x.rule)?.title))].slice(0, 3).map(esc).join(', ')}) — fix before merging. See the Issues tab.</li>` : ''}
       ${r.hotspots.length ? `<li class="med">Touches hotspot(s): ${r.hotspots.map((p) => esc(p.split('/').pop())).join(', ')} — ask for a second reviewer.</li>` : ''}
       ${r.reviewers.length ? `<li class="low">Suggested reviewers (know this code best): <b>${r.reviewers.map(([n]) => esc(n)).join(', ')}</b></li>` : ''}
       ${r.unknown.length ? `<li class="info">${r.unknown.length} new/unknown file(s) (not in the analysed tree).</li>` : ''}
     </ul>
-    <div class="sub"><h3>Changed files (${r.known.length})</h3><ul class="lst">${r.known.map((p) => { const f = a.byPath.get(p); return li(p, `risk ${(f.risk * 100).toFixed(0)}/100 · ${f.churn} commits · ${f.fixes} past fixes`); }).join('')}</ul></div>
+    <div class="sub"><h3>Changed files (${r.known.length})</h3><ul class="lst">${r.known.map((p) => { const f = a.byPath.get(p); return li(p, `${f.risk == null ? '' : `risk ${Math.round(f.risk * 100)}/100 · `}${f.issues?.list.length ? `${f.issues.list.length} proven issue(s) · ` : ''}${f.churn} commits · ${f.fixes} past fixes`); }).join('')}</ul></div>
     <div class="sub"><h3>Blast radius — likely affected (${r.impacted.length})</h3><ul class="lst">${r.impacted.map(([p, v]) => li(p, `changed together with ${esc(v.via.split('/').pop())} in ${v.n} commits`)).join('') || '<li>None in sampled history.</li>'}</ul></div>
     <button id="cpChecklist" class="btn block">Copy checklist as PR comment</button>`;
   linkFiles($('prOut'));
@@ -676,6 +930,14 @@ function runImpact(paths, pr, label) {
 // ---------------------------------------------------------------- report
 function showReport() {
   state.report = reportMarkdown(state.data, state.analysis, state.ob, state.people);
+  const xs = visibleFindings();
+  if (state.scan) {
+    const c = countBy(xs), L = ['', '## Proven issues (line-level evidence)', '', state.scan.done ? `${c.high} high · ${c.medium} medium · ${c.low} low · ${c.info} info, from ${state.scan.scanned} scanned files.` : 'Scan still running…', ''];
+    for (const x of xs.filter((x) => x.sev === 'high' || x.sev === 'medium').sort((a, b) => SEV[b.sev] - SEV[a.sev]).slice(0, 40)) {
+      const r = ruleInfo(x.rule); L.push(`- **${SEV_LABEL[x.sev]}** \`${x.file}${x.line ? ':' + x.line : ''}\` — ${r.title}${x.detail ? ` (${x.detail})` : ''}${r.cwe ? ` [CWE-${r.cwe}](${cweUrl(r.cwe)})` : ''}`);
+    }
+    state.report = state.report.replace('## Top 10 refactoring targets', L.join('\n') + '\n\n## Top 10 refactoring targets');
+  }
   $('reportPre').textContent = state.report;
 }
 $('dlReport').onclick = () => {
@@ -686,21 +948,16 @@ $('dlReport').onclick = () => {
 $('cpReport').onclick = () => { navigator.clipboard?.writeText(state.report); $('cpReport').textContent = '✓ Copied'; };
 
 // ---------------------------------------------------------------- code viewer with static analysis
-async function openCode(path) {
+async function openCode(path, gotoLine) {
   const f = state.analysis.byPath.get(path);
   $('modal').hidden = false; $('mTitle').textContent = path; $('mCode').innerHTML = ''; $('mStats').textContent = 'Loading…';
-  $('mLinks').innerHTML = `<a target="_blank" rel="noopener" href="https://github.com/${state.data.name}/blob/${state.data.branch}/${path}">GitHub ↗</a> <a target="_blank" rel="noopener" href="https://github.com/${state.data.name}/commits/${state.data.branch}/${path}">History ↗</a>`;
+  const gh2 = `https://github.com/${esc(state.data.name)}`;
+  $('mLinks').innerHTML = `<a target="_blank" rel="noopener" href="${gh2}/blob/${esc(state.data.branch)}/${esc(path)}${gotoLine ? '#L' + gotoLine : ''}">GitHub ↗</a> <a target="_blank" rel="noopener" href="${gh2}/commits/${esc(state.data.branch)}/${esc(path)}">History ↗</a>`;
   let text;
   try {
-    if (state.data.name.startsWith('demo/')) text = demoSource(path);
-    else if (f.size > 600000) throw new Error('File too large to preview (>600 KB).');
+    if (f.size > 600000) throw new Error('File too large to preview (>600 KB).');
     else {
-      const token = getToken(), enc = path.split('/').map(encodeURIComponent).join('/');
-      const r = token
-        ? await fetch(`https://api.github.com/repos/${state.data.name}/contents/${enc}?ref=${encodeURIComponent(state.data.branch)}`, { headers: { Accept: 'application/vnd.github.raw', Authorization: `Bearer ${token}` } })
-        : await fetch(`https://raw.githubusercontent.com/${state.data.name}/${state.data.branch}/${enc}`);
-      if (!r.ok) throw new Error(`Could not load file (${r.status}).`);
-      text = await r.text();
+      try { text = await fetchText(path, f.size); } catch (e) { throw new Error(`Could not load file (${e.message}).`); }
     }
   } catch (e) { $('mStats').textContent = e.message; return; }
   if (/\u0000/.test(text.slice(0, 2000))) { $('mStats').textContent = 'Binary file — no preview.'; return; }
@@ -710,11 +967,18 @@ async function openCode(path) {
   $('mStats').innerHTML = `<span>${s.lines} lines (${s.codeLines} code, ${s.comment} comment, ${s.blank} blank)</span>
     <span${g('Cyclomatic complexity')}>~${s.funcs} functions · complexity ${s.complexity} · <b style="color:${cx}">${s.perFunc.toFixed(1)} per function</b></span>
     <span>comment ratio ${(s.commentRatio * 100).toFixed(0)}%</span><span>${s.todos.length} TODO/FIXME</span>
-    <span>predicted bug risk ${(f.risk * 100).toFixed(0)}/100</span>
+    <span>${f.issues ? `<b style="color:${ISSUE_COL[f.issues.max || 'none']}">${f.issues.list.length} proven issue${f.issues.list.length === 1 ? '' : 's'}</b>` : ''}</span>
     ${resolved.length ? `<div class="imp">Imports: ${resolved.map(([i, p]) => p ? `<span data-p="${esc(p)}">${esc(i)}</span>` : `<em>${esc(i)}</em>`).join('')}</div>` : ''}
     ${s.todos.length ? `<div class="imp">TODOs: ${s.todos.slice(0, 6).map((t) => `<em>L${t.line} ${t.tag}: ${esc(t.text)}</em>`).join('')}</div>` : ''}`;
   const todoLines = new Set(s.todos.map((t) => t.line));
-  $('mCode').innerHTML = text.split('\n').slice(0, 5000).map((l, i) => `<span class="l${todoLines.has(i + 1) ? ' todo' : ''}">${esc(l) || ' '}</span>`).join('');
+  const byLine = new Map(); for (const x of f.issues?.list || []) if (x.line) { const a2 = byLine.get(x.line) || []; a2.push(x); byLine.set(x.line, a2); }
+  $('mCode').innerHTML = text.split('\n').slice(0, 5000).map((l, i) => {
+    const xs = byLine.get(i + 1);
+    const cls = xs ? ' hit hit-' + xs.reduce((m2, x) => (SEV[x.sev] > SEV[m2] ? x.sev : m2), 'info') : todoLines.has(i + 1) ? ' todo' : '';
+    const note = xs ? `<span class="note">${xs.map((x) => esc(ruleInfo(x.rule)?.title || x.rule)).join(' · ')}</span>` : '';
+    return `<span class="l${cls}" id="L${i + 1}">${esc(l) || ' '}${note}</span>`;
+  }).join('');
+  if (gotoLine) { const ln = $('L' + gotoLine); if (ln) { ln.classList.add('goto'); ln.scrollIntoView({ block: 'center' }); } }
   $('mStats').querySelectorAll('[data-p]').forEach((el) => (el.onclick = () => { $('modal').hidden = true; select(city.index.get(el.dataset.p), true); }));
   // light up import graph in the city
   const m = new Map([[path, '#ffffff']]); resolved.forEach(([, p]) => p && m.set(p, '#58a6ff'));
@@ -725,6 +989,15 @@ async function openCode(path) {
 $('mClose').onclick = () => ($('modal').hidden = true);
 $('modal').onclick = (e) => { if (e.target.id === 'modal') $('modal').hidden = true; };
 addEventListener('keydown', (e) => { if (e.key === 'Escape') $('modal').hidden = true; });
+function demoText(path) {
+  if (path === '.env') return 'PORT=3000\nDATABASE_URL=postgres://admin:Pa55w0rd!@db.internal:5432/app\n';
+  if (path === 'package.json') return JSON.stringify({ name: 'demo', dependencies: { lodash: '4.17.15', express: '4.16.0' } }, null, 2);
+  if (path === 'src/core/file0.ts') return `import { db } from '../net/file1';\n\n// FIXME: this grew too big\nexport async function findUser(req) {\n  const sql = "SELECT * FROM users WHERE id = " + req.params.id;\n  try {\n    return await db.query(sql);\n  } catch (e) {}\n}\n\nexport function render(el, user) {\n  el.innerHTML = \`<h1>\${user.name}</h1>\`;\n}\n`;
+  if (path === 'src/net/file1.ts') return `const API_KEY = "sk_demo_93hf83hf9a2k";\nexport const resetToken = () => Math.random().toString(36).slice(2);\nexport function check(a, b) { return a == b; }\n`;
+  if (path === 'src/util/file3.ts') return 'export function f(x) {\n' + '  if (x) {\n'.repeat(6) + '    return 1;\n' + '  }\n'.repeat(6) + '}\n';
+  if (/\.md$/.test(path)) return '# Demo\n\nSample documentation.\n';
+  return demoSource(path);
+}
 function demoSource(path) {
   const others = state.analysis.files.filter((x) => x.path !== path && /\.ts$/.test(x.path)).slice(0, 3);
   const rel = (p) => { const a = path.split('/').slice(0, -1), b = p.split('/'); let i = 0; while (a[i] === b[i]) i++; return ('../'.repeat(a.length - i) || './') + b.slice(i).join('/').replace(/\.ts$/, ''); };
@@ -777,10 +1050,13 @@ async function run(repoStr, path, demo) {
       data = await loadRepo(ref, path, token, showLoader);
     }
     showLoader('Building the city…', 1);
+    await pretrainedReady;
     await new Promise((r) => setTimeout(r, 30));
     state = { data, analysis: analyse(data) }; selected = -1;
     focus = null; $('focusBar').hidden = true;
+    state.scan = null; scanRun++;
     setupTimeline(); buildCity(); showStats(); showModel(); select(-1); showExtras(); showTab('city');
+    startScan();
     $('loader').hidden = true;
     status(`${data.name}: ${state.analysis.files.length} files, ${data.commits.length} commits${data.partial ? ' (stopped early — GitHub limit reached; add a token for more)' : ''}`, !!data.partial, !data.partial);
     if (!demo) history.replaceState(null, '', `#${data.name}${path ? ':' + path : ''}`);

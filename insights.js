@@ -28,6 +28,7 @@ export function advice(f, a) {
   const out = [], p = f.path;
   const partners = a.coupling.filter((c) => c.a === p || c.b === p);
   if (f.hotspot > 0.6) out.push(['high', `Hotspot: large and changes often. Consider splitting it into smaller modules; this is where refactoring pays off most.`]);
+  for (const x of (f.issues?.list || []).filter((x) => x.sev === 'high').slice(0, 2)) out.push(['high', `Proven: ${x.detail || 'see Issues'} (line ${x.line}).`.replace('Proven: see Issues', 'Proven issue')]);
   if (f.risk > 0.7) out.push(['high', `High predicted bug risk. Get a careful review on any change here and add tests before refactoring.`]);
   if (f.fixes >= 3) out.push(['med', `${f.fixes} bug-fix commits touched this file. Recurring fixes usually mean missing tests or a confusing design.`]);
   if (f.churn >= 4 && f.bus === 1) out.push(['med', `Only ${f.top[0]?.[0] ?? 'one person'} really knows this file (bus factor 1). Pair on changes or write down how it works.`]);
@@ -90,7 +91,7 @@ export function onboarding(data, a) {
   for (const f of a.files) {
     const top = rel(f).includes('/') ? rel(f).split('/')[0] : '(root files)';
     const g = groups.get(top) || { name: top, files: 0, loc: 0, churn: 0, recent: 0, risk: 0 };
-    g.files++; g.loc += f.loc; g.churn += f.churn; g.risk = Math.max(g.risk, f.risk);
+    g.files++; g.loc += f.loc; g.churn += f.churn; g.risk = Math.max(g.risk, f.risk ?? 0);
     if (f.last && Date.now() - f.last < 30 * DAY) g.recent++;
     groups.set(top, g);
   }
@@ -102,7 +103,7 @@ export function onboarding(data, a) {
 
   // Good first files: small-to-medium code, not tests, low risk, touched at least once (so it is alive).
   const firsts = a.files.filter((f) => isCode(f.path) && !isTest(f.path) && f.loc >= 15 && f.loc <= 400 && f.churn >= 1)
-    .map((f) => ({ f, score: (1 - f.risk) * 0.6 + (1 - Math.min(1, f.loc / 400)) * 0.25 + Math.min(1, f.owners / 3) * 0.15 }))
+    .map((f) => ({ f, score: (1 - (f.risk ?? 0.5)) * 0.45 + (f.issues?.high || f.issues?.medium ? -0.5 : 0.15) + (1 - Math.min(1, f.loc / 400)) * 0.25 + Math.min(1, f.owners / 3) * 0.15 }))
     .sort((x, y) => y.score - x.score).slice(0, 8).map((x) => x.f);
 
   const recentCommits = [...data.commits].sort((x, y) => y.date - x.date);
@@ -159,14 +160,15 @@ export function changeImpact(paths, a, prAuthor) {
     const exists = a.files.some((g) => isTest(g.path) && stem(g.path) === s);
     return exists && !hasInPr;
   });
-  const maxRisk = Math.max(0, ...files.map((f) => f.risk));
-  const avgRisk = files.length ? files.reduce((s, f) => s + f.risk, 0) / files.length : 0;
-  const level = maxRisk > 0.75 || impacted.size > 8 ? 'High' : maxRisk > 0.45 || impacted.size > 3 ? 'Medium' : 'Low';
+  const maxRisk = Math.max(0, ...files.map((f) => f.risk ?? 0));
+  const avgRisk = files.length ? files.reduce((s, f) => s + (f.risk ?? 0), 0) / files.length : 0;
+  const proven = files.flatMap((f) => (f.issues?.list || []).filter((x) => x.sev === 'high' || x.sev === 'medium'));
+  const level = proven.some((x) => x.sev === 'high') || maxRisk > 0.75 || impacted.size > 8 ? 'High' : proven.length || maxRisk > 0.45 || impacted.size > 3 ? 'Medium' : 'Low';
   return {
     known, unknown: paths.filter((p) => !a.byPath.has(p)), level, maxRisk, avgRisk,
     impacted: [...impacted.entries()].sort((x, y) => y[1].n - x[1].n).slice(0, 15),
     reviewers: [...reviewers.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4),
-    missingTests, hotspots: files.filter((f) => f.hotspot > 0.5).map((f) => f.path),
+    missingTests, hotspots: files.filter((f) => f.hotspot > 0.5).map((f) => f.path), proven,
   };
 }
 
@@ -225,7 +227,7 @@ export function resolveImport(spec, from, byPath) {
 
 // ------------------------------------------------------------------ markdown health report
 export function reportMarkdown(data, a, ob, ppl) {
-  const pct = (v) => (v * 100).toFixed(0) + '%';
+  const pct = (v) => (v == null || isNaN(v) ? '–' : (v * 100).toFixed(0) + '%');
   const m = a.model;
   const L = [];
   L.push(`# Code health report: ${data.name}${data.prefix ? '/' + data.prefix : ''}`, '');
@@ -237,8 +239,10 @@ export function reportMarkdown(data, a, ob, ppl) {
   if (m.eval) L.push('## Bug-risk model', '', `Forward-test AUC **${m.eval.auc.toFixed(2)}** (churn-only baseline ${m.eval.baseAuc.toFixed(2)}); precision@10 ${pct(m.eval.p10)} vs random ${pct(m.eval.prevalence)}.`, '');
   L.push('## Top 10 refactoring targets (hotspots)', '', '| File | Commits | ~LOC | Fixes | Risk |', '|---|---|---|---|---|');
   for (const f of [...a.files].sort((x, y) => y.hotspot - x.hotspot).slice(0, 10)) L.push(`| \`${f.path}\` | ${f.churn} | ${f.loc} | ${f.fixes} | ${pct(f.risk)} |`);
-  L.push('', '## Highest predicted bug risk', '');
-  for (const f of [...a.files].sort((x, y) => y.risk - x.risk).slice(0, 10)) L.push(`- \`${f.path}\` — ${pct(f.risk)}: ${advice(f, a)[0][1]}`);
+  if (m.ok) {
+    L.push('', '## Highest predicted bug risk', '');
+    for (const f of [...a.files].sort((x, y) => (y.risk ?? 0) - (x.risk ?? 0)).slice(0, 10)) L.push(`- \`${f.path}\` — ${pct(f.risk)}: ${advice(f, a)[0][1]}`);
+  } else L.push('', '## Predicted bug risk', '', m.reason);
   L.push('', '## Knowledge risk (who would be missed)', '', '| Author | Commits | Files mainly owned | Code at risk if they leave |', '|---|---|---|---|');
   for (const p of ppl.slice(0, 8)) L.push(`| ${p.name} | ${p.commits} | ${p.owns.length} | ${pct(knowledgeLoss(p.name, a).share)} |`);
   L.push('', '## Hidden dependencies (files that change together)', '');
