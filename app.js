@@ -250,8 +250,9 @@ function metricT(f, by) {
   if (by === 'owners') return f.churn ? Math.min(1, (f.bus - 1) / 3) : 0.5;
 }
 function legend(by) {
-  const lbl = { heat: ['quiet', 'just changed'], risk: ['low predicted risk', 'high predicted risk'], hotspot: ['cold', 'hotspot'], churn: ['0 commits', `${state.analysis.maxChurn} commits`], age: ['changed recently', 'untouched / old'], owners: ['1 owner (risk)', '4+ owners'] }[by];
-  $('legend').innerHTML = `<div class="bar" style="background:linear-gradient(90deg,${ramps[by].join(',')})"></div><div class="ends"><span>${lbl[0]}</span><span>${lbl[1]}</span></div>`;
+  const lbl = { heat: ['quiet', 'just changed'], risk: ['low', 'high'], hotspot: ['cold', 'hot'], churn: ['0', `${state.analysis.maxChurn}`], age: ['recent', 'old'], owners: ['1 owner', '4+ owners'] }[by];
+  const title = { heat: 'Recent activity', risk: 'Predicted bug risk', hotspot: 'Hotspot (churn × size)', churn: 'Commits', age: 'Last change', owners: 'Bus factor' }[by];
+  $('legend').innerHTML = `<div class="t">${title}</div><div class="bar" style="background:linear-gradient(90deg,${ramps[by].join(',')})"></div><div class="ends"><span>${lbl[0]}</span><span>${lbl[1]}</span></div>`;
 }
 
 function buildCity() {
@@ -385,39 +386,54 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   select(pick(e));
 });
 
-const g = (term) => ` title="${esc(GLOSSARY[term] || '')}" style="cursor:help;border-bottom:1px dotted #484f58"`;
+const g = (term) => ` title="${esc(GLOSSARY[term] || '')}"`;
+const lvl = (v, hi, mid) => (v >= hi ? 'hi' : v >= mid ? 'mid' : 'lo');
+const ago = (t) => { if (!t) return '–'; const d = Math.round((Date.now() - t) / DAY); return d < 1 ? 'today' : (d < 60 ? d + 'd' : Math.round(d / 30) + 'mo') + ' ago'; };
 function select(i, fly) {
   if (i === undefined) i = -1;
   selected = i; restyle();
-  if (i < 0) { $('inspector').innerHTML = '<em>Click a building (or search a file) to inspect it.</em>'; return; }
+  if (i < 0) {
+    $('inspector').innerHTML = `<div class="empty"><b>◎</b>Click a building or search for a file<br>to see its risk, owners and history.</div>`;
+    return;
+  }
   if (fly) flyTo(i);
   showTab('city');
   const f = city.lots[i].f, a = state.analysis;
+  const parts = f.path.split('/'), name = parts.pop();
   const coupled = a.coupling.filter((c) => c.a === f.path || c.b === f.path).slice(0, 5)
-    .map((c) => `<li><span class="f" data-p="${esc(c.a === f.path ? c.b : c.a)}">${esc(c.a === f.path ? c.b : c.a)}</span><small>${c.n} commits together (${(c.deg * 100).toFixed(0)}%)</small></li>`).join('');
+    .map((c) => `<li><span class="f" data-p="${esc(c.a === f.path ? c.b : c.a)}">${esc(c.a === f.path ? c.b : c.a)}</span><small>${c.n} commits together · ${(c.deg * 100).toFixed(0)}% of the time</small></li>`).join('');
   const recent = state.data.commits.filter((c) => c.files.some((x) => x.path === f.path)).sort((x, y) => y.date - x.date).slice(0, 5)
-    .map((c) => `<li>${isFix(c) ? '🐞 ' : ''}<code>${c.sha}</code> ${esc(c.author)}: ${esc(c.msg)}<small>${new Date(c.date).toISOString().slice(0, 10)}</small></li>`).join('');
+    .map((c) => `<li>${isFix(c) ? '<span style="color:var(--red)">● </span>' : ''}${esc(c.msg)}<small><code>${c.sha}</code> · ${esc(c.author)} · ${new Date(c.date).toISOString().slice(0, 10)}</small></li>`).join('');
   const adv = advice(f, a).map(([lv, t]) => `<li class="${lv}">${esc(t)}</li>`).join('');
-  $('inspector').innerHTML = `<h3>Inspector</h3><div class="path">${esc(f.path)}</div>
-    <div class="btns"><button id="bCode">📄 View code</button><button id="bBlast">💥 Blast radius</button><button id="bOwn">👤 Who to ask</button>
-    <a href="https://github.com/${state.data.name}/blob/${state.data.branch}/${f.path}" target="_blank" rel="noopener"><button>GitHub ↗</button></a></div>
+  const tile = (k, v, cls, term) => `<div class="tile ${cls || ''}"${term ? g(term) : ''}><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  $('inspector').innerHTML = `
+    <div class="file-head"><div class="name">${esc(name)}</div><div class="dir">${esc(parts.join('/') || '/')}</div></div>
+    <div class="actions">
+      <button id="bCode" class="btn">View code</button>
+      <button id="bBlast" class="btn">Blast radius</button>
+      <button id="bOwn" class="btn">Who to ask</button>
+      <a class="btn" href="https://github.com/${state.data.name}/blob/${state.data.branch}/${f.path}" target="_blank" rel="noopener">Open on GitHub ↗</a>
+    </div>
+    <div class="tiles">
+      ${tile('Bug risk', Math.round(f.risk * 100), lvl(f.risk, 0.7, 0.4), 'Predicted bug risk')}
+      ${tile('Hotspot', Math.round(f.hotspot * 100), lvl(f.hotspot, 0.6, 0.3), 'Hotspot')}
+      ${tile('Bus factor', f.churn ? f.bus : '–', f.churn >= 4 && f.bus === 1 ? 'hi' : '', 'Bus factor')}
+      ${tile('Commits', f.churn, '', 'Churn')}
+      ${tile('Bug fixes', f.fixes, f.fixes >= 3 ? 'mid' : '', 'Bug-fix commit')}
+      ${tile('Last change', ago(f.last), '', 'Age')}
+    </div>
     <h3>What this means for you</h3><ul class="adv">${adv}</ul>
-    <table>
-    <tr><td${g('Est. LOC')}>Size</td><td>${(f.size / 1024).toFixed(1)} KB (~${f.loc} LOC)</td></tr>
-    <tr><td${g('Churn')}>Commits (sampled)</td><td>${f.churn}</td></tr>
-    <tr><td>Lines changed</td><td>${f.lines}</td></tr>
-    <tr><td${g('Age')}>Last change</td><td>${f.last ? Math.round((Date.now() - f.last) / DAY) + ' days ago' : 'not in sample'}</td></tr>
-    <tr><td${g('Predicted bug risk')}>Predicted bug risk</td><td>${(f.risk * 100).toFixed(0)} / 100</td></tr>
-    <tr><td${g('Bug-fix commit')}>Bug-fix commits</td><td>${f.fixes}</td></tr>
-    <tr><td${g('Hotspot')}>Hotspot score</td><td>${(f.hotspot * 100).toFixed(0)}</td></tr>
-    <tr><td${g('Bus factor')}>Bus factor</td><td>${f.churn ? f.bus : '–'}</td></tr>
-    <tr><td>Top authors</td><td>${f.top.map(([n, c]) => `${esc(n)} (${c})`).join('<br>') || '–'}</td></tr></table>
-    ${coupled ? `<h3 style="margin-top:10px"${g('Coupling')}>Usually changes together with</h3><ul class="lst">${coupled}</ul>` : ''}
-    ${recent ? `<h3 style="margin-top:10px">Recent commits</h3><ul class="lst">${recent}</ul>` : ''}`;
+    <div class="sub"><h3>Details</h3><table>
+      <tr><td${g('Est. LOC')}>Size</td><td>${(f.size / 1024).toFixed(1)} KB · ~${f.loc} lines</td></tr>
+      <tr><td>Lines changed</td><td>${f.lines.toLocaleString()}</td></tr>
+      <tr><td>Top authors</td><td>${f.top.map(([n, c]) => `${esc(n)} (${c})`).join(', ') || '–'}</td></tr></table></div>
+    ${coupled ? `<div class="sub"><h3${g('Coupling')}>Usually changes together with</h3><ul class="lst">${coupled}</ul></div>` : ''}
+    ${recent ? `<div class="sub"><h3>Recent commits</h3><ul class="lst">${recent}</ul></div>` : ''}`;
   linkFiles($('inspector'));
   $('bCode').onclick = () => openCode(f.path);
-  $('bBlast').onclick = () => runImpact([f.path], null, `Blast radius of ${f.path.split('/').pop()}`);
+  $('bBlast').onclick = () => runImpact([f.path], null, `Blast radius of ${name}`);
   $('bOwn').onclick = () => { showTab('people'); const top = f.top[0]?.[0]; if (top) focusAuthor(top); };
+  $('inspector').parentElement.scrollTop = 0;
 }
 function linkFiles(root) {
   root.querySelectorAll('[data-p]').forEach((el) => (el.onclick = () => { const k = city.index.get(el.dataset.p); if (k !== undefined) select(k, true); }));
@@ -429,7 +445,7 @@ function showStats() {
   const loc = a.files.reduce((s, f) => s + f.loc, 0);
   const days = data.commits.length ? Math.round((Date.now() - a.oldest) / DAY) : 0;
   const solo = a.files.filter((f) => f.churn >= 3 && f.bus === 1).length;
-  $('stats').innerHTML = `<h3>${esc(data.name)}${data.prefix ? ' / ' + esc(data.prefix) : ''}</h3><table>
+  $('stats').innerHTML = `<h3>Repository · ${esc(data.name)}${data.prefix ? ' / ' + esc(data.prefix) : ''}</h3><table>
     <tr><td>Files</td><td>${a.files.length}${data.truncated ? ' (tree truncated)' : ''}</td></tr>
     <tr><td>Est. LOC</td><td>${loc.toLocaleString()}</td></tr>
     <tr><td>Commits analysed</td><td>${data.commits.length} (last ${days} days)</td></tr>
@@ -437,8 +453,8 @@ function showStats() {
     <tr><td>Coupled pairs</td><td>${a.coupling.length}</td></tr>
     <tr><td>Single-owner busy files</td><td>${solo}</td></tr></table>`;
   const top = [...a.files].filter((f) => f.churn).sort((x, y) => y.hotspot - x.hotspot).slice(0, 10);
-  $('hotlist').innerHTML = `<h3>Top hotspots</h3><ol>${top.map((f) => `<li data-p="${esc(f.path)}">${esc(f.path)}</li>`).join('')}</ol>`;
-  $('hotlist').querySelectorAll('li').forEach((li) => (li.onclick = () => select(city.index.get(li.dataset.p))));
+  $('hotlist').innerHTML = `<h3>Top hotspots — refactor these first</h3><ul class="lst">${top.map((f) => `<li><div><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>${f.churn} commits · ~${f.loc} lines</small></div></li>`).join('')}</ul>`;
+  linkFiles($('hotlist'));
 }
 
 function showModel() {
@@ -453,7 +469,7 @@ function showModel() {
       <tr><td>Precision@10 (baseline)</td><td>${pct(e.baseP10)}</td></tr>
       <tr><td>Random guess would hit</td><td>${pct(e.prevalence)}</td></tr></table>`;
     const mx = Math.max(...m.weights.map((w) => Math.abs(w[1])));
-    html += `<h3 style="margin-top:8px">What drives risk</h3>` + m.weights.map(([n, w]) =>
+    html += `<h3 style="margin-top:16px">What drives risk</h3>` + m.weights.map(([n, w]) =>
       `<div class="w"><span>${n}</span><i style="width:${(Math.abs(w) / mx) * 100}px;background:${w > 0 ? '#ff7b72' : '#58a6ff'}"></i></div>`).join('');
     html += `<p>Logistic regression trained on history up to the 50% mark to predict bug fixes in 50–75%, then tested on the newest 25% it never saw (${e.testCommits} commits). Red bars raise risk, blue lower it.</p>`;
   } else html += `</table><p>${m.reason} Showing a heuristic risk score instead.</p>`;
@@ -511,7 +527,7 @@ function showStart() {
     <tr><td>Last commit</td><td>${lc ? Math.round((Date.now() - lc.date) / DAY) + ' days ago' : '–'}</td></tr>
     <tr><td>Contributors (sample)</td><td>${a.authors.size}</td></tr></table></section>
   <section><h3>1 · Read these first</h3><ul class="lst">${ob.entries.map((e) => `<li><span class="f" data-p="${esc(e.path)}">${esc(e.path)}</span><small>${esc(e.why)}</small></li>`).join('') || '<li>No README / manifest found in this folder.</li>'}</ul>
-    <div class="btns"><button id="tour">🧭 Take the guided tour</button></div></section>
+    <button id="tour" class="btn block">Take the guided tour →</button></section>
   <section><h3>2 · How the code is organised</h3><ul class="lst">${ob.districts.slice(0, 10).map((d) => `<li><b>${esc(d.name)}${d.name.startsWith("(") ? "" : "/"}</b> — ${esc(d.purpose)}<small>${d.files} files · ${pct(d.share)} of the code${d.recent ? ` · ${d.recent} changed in last 30 days` : ''}</small></li>`).join('')}</ul></section>
   <section><h3>3 · Good first files to read or change</h3><p class="hint">Small, low-risk, actively maintained code — ideal for a first contribution.</p>
     <ul class="lst">${ob.firsts.map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>~${f.loc} lines · risk ${(f.risk * 100).toFixed(0)}/100 · ${f.owners} author(s)</small></li>`).join('') || '<li>Not enough history yet.</li>'}</ul></section>
@@ -527,10 +543,10 @@ async function tour() {
     ...state.ob.firsts.slice(0, 2).map((f) => [f.path, 'A good first file to read'])];
   for (const [p, why] of stops) {
     const k = city.index.get(p); if (k === undefined) continue;
-    select(k, true); status(`🧭 Tour: ${why}`);
+    select(k, true); status(`Tour · ${why}`);
     await new Promise((r) => setTimeout(r, 2600));
   }
-  status('Tour finished — click any building to explore on your own.');
+  status('Tour finished — click any building to explore on your own', false, true);
 }
 
 // ---------------------------------------------------------------- people / knowledge loss
@@ -538,12 +554,12 @@ function showPeople() {
   const { analysis: a } = state;
   const rows = state.people.slice(0, 25).map((p) => {
     const kl = knowledgeLoss(p.name, a);
-    return `<li><span class="f" data-a="${esc(p.name)}">${esc(p.name)}</span><small>${p.commits} commits · main owner of ${p.owns.length} files · <b style="color:${kl.share > 0.2 ? '#ff7b72' : '#8b949e'}">${(kl.share * 100).toFixed(0)}% of active code at risk if they leave</b> · last seen ${Math.round((Date.now() - p.last) / DAY)}d ago</small></li>`;
+    return `<li class="person"><div><span class="f" data-a="${esc(p.name)}">${esc(p.name)}</span><small>${p.commits} commits · owns ${p.owns.length} files · last active ${ago(p.last)}</small></div><span class="badge ${kl.share > 0.15 ? 'warn' : ''}" title="Share of active code nobody else knows well">${(kl.share * 100).toFixed(0)}% at risk</span></li>`;
   }).join('');
   const solo = a.files.filter((f) => f.churn >= 4 && f.bus === 1).sort((x, y) => y.churn - x.churn).slice(0, 8);
   $('tab-people').innerHTML = `<section><h3>Who knows what</h3><p class="hint">Click a person to light up the code they own and see what would be orphaned if they left (the "bus factor").</p><ul class="lst">${rows}</ul></section>
     <section id="personOut"></section>
-    <section><h3>Single points of failure</h3><p class="hint">Busy files that only one person really knows. Pair-program or document these.</p><ul class="lst">${solo.map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>${f.churn} commits · ${esc(f.top[0][0])} made ${f.top[0][1]}</small></li>`).join('') || '<li>None found 🎉</li>'}</ul></section>`;
+    <section><h3>Single points of failure</h3><p class="hint">Busy files that only one person really knows. Pair-program or document these.</p><ul class="lst">${solo.map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>${f.churn} commits · ${esc(f.top[0][0])} made ${f.top[0][1]}</small></li>`).join('') || '<li>None found — knowledge is well shared.</li>'}</ul></section>`;
   linkFiles($('tab-people'));
   $('tab-people').querySelectorAll('[data-a]').forEach((el) => (el.onclick = () => focusAuthor(el.dataset.a)));
 }
@@ -554,7 +570,7 @@ function focusAuthor(name) {
   for (const f of kl.files) m.set(f.path, '#ff2e4c');
   setFocus(m, `${name}: green = touched, red = would be orphaned`);
   $('personOut').innerHTML = `<h3>If ${esc(name)} left tomorrow</h3>
-    <p>${kl.files.length} files (${(kl.share * 100).toFixed(0)}% of active code) have no one else who knows them well:</p>
+    <p class="big">${kl.files.length} files (${(kl.share * 100).toFixed(0)}% of active code) have no one else who knows them well.</p>
     <ul class="lst">${kl.files.sort((x, y) => y.loc - x.loc).slice(0, 10).map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>~${f.loc} lines · ${f.authors.get(name)}/${f.churn} commits by ${esc(name)}</small></li>`).join('') || '<li>Nothing — knowledge is well shared.</li>'}</ul>`;
   linkFiles($('personOut'));
 }
@@ -581,19 +597,19 @@ function runImpact(paths, pr, label) {
   showTab('pr');
   if (!pr) $('prInput').value = paths.join('\n');
   const li = (p, small) => `<li><span class="f" data-p="${esc(p)}">${esc(p)}</span>${small ? `<small>${small}</small>` : ''}</li>`;
-  $('prOut').innerHTML = `<h3>${esc(label)}</h3>
-    ${pr ? `<p class="hint">by ${esc(pr.user.login)} · ${pr.changed_files} files · +${pr.additions}/−${pr.deletions} · <a style="color:#79c0ff" target="_blank" rel="noopener" href="${esc(pr.html_url)}">open ↗</a></p>` : ''}
-    <p>Overall review risk: <span class="pill ${r.level}">${r.level}</span> &nbsp; max file risk ${(r.maxRisk * 100).toFixed(0)}/100</p>
-    <h3>✅ Review checklist</h3><ul class="adv">
+  $('prOut').innerHTML = `<div class="risk-head"><div><div class="file-head" style="margin:0"><div class="name">${esc(label)}</div>
+    ${pr ? `<div class="dir">by ${esc(pr.user.login)} · ${pr.changed_files} files · +${pr.additions}/−${pr.deletions} · <a target="_blank" rel="noopener" href="${esc(pr.html_url)}">open ↗</a></div>` : `<div class="dir">${r.known.length} file(s) · max file risk ${(r.maxRisk * 100).toFixed(0)}/100</div>`}</div></div>
+    <span class="pill ${r.level}">${r.level} risk</span></div>
+    <h3>Review checklist</h3><ul class="adv">
       ${r.impacted.length ? `<li class="high">${r.impacted.length} file(s) usually change together with these but are <b>not</b> in this change — check they don't need updating too.</li>` : '<li class="ok">No forgotten co-change partners detected.</li>'}
       ${r.missingTests.length ? `<li class="med">Tests exist for ${r.missingTests.length} changed file(s) but weren't updated: ${r.missingTests.map((p) => esc(p.split('/').pop())).join(', ')}.</li>` : ''}
       ${r.hotspots.length ? `<li class="med">Touches hotspot(s): ${r.hotspots.map((p) => esc(p.split('/').pop())).join(', ')} — ask for a second reviewer.</li>` : ''}
       ${r.reviewers.length ? `<li class="low">Suggested reviewers (know this code best): <b>${r.reviewers.map(([n]) => esc(n)).join(', ')}</b></li>` : ''}
       ${r.unknown.length ? `<li class="info">${r.unknown.length} new/unknown file(s) (not in the analysed tree).</li>` : ''}
     </ul>
-    <h3>Changed files (${r.known.length})</h3><ul class="lst">${r.known.map((p) => { const f = a.byPath.get(p); return li(p, `risk ${(f.risk * 100).toFixed(0)}/100 · ${f.churn} commits · ${f.fixes} past fixes`); }).join('')}</ul>
-    <h3>Blast radius — likely affected (${r.impacted.length})</h3><ul class="lst">${r.impacted.map(([p, v]) => li(p, `changed together with ${esc(v.via.split('/').pop())} in ${v.n} commits`)).join('') || '<li>None in sampled history.</li>'}</ul>
-    <div class="btns"><button id="cpChecklist">📋 Copy as PR comment</button></div>`;
+    <div class="sub"><h3>Changed files (${r.known.length})</h3><ul class="lst">${r.known.map((p) => { const f = a.byPath.get(p); return li(p, `risk ${(f.risk * 100).toFixed(0)}/100 · ${f.churn} commits · ${f.fixes} past fixes`); }).join('')}</ul></div>
+    <div class="sub"><h3>Blast radius — likely affected (${r.impacted.length})</h3><ul class="lst">${r.impacted.map(([p, v]) => li(p, `changed together with ${esc(v.via.split('/').pop())} in ${v.n} commits`)).join('') || '<li>None in sampled history.</li>'}</ul></div>
+    <button id="cpChecklist" class="btn block">Copy checklist as PR comment</button>`;
   linkFiles($('prOut'));
   $('cpChecklist').onclick = () => {
     const md = [`### CodeCity review: ${label}`, `Risk: **${r.level}**`, '',
@@ -668,7 +684,11 @@ $('search').onkeydown = (e) => {
 };
 
 // ---------------------------------------------------------------- wiring
-function status(msg, err) { $('status').textContent = msg; $('status').className = err ? 'err' : ''; }
+let statusTimer = 0;
+function status(msg, err, done) {
+  const el = $('status'); el.textContent = msg; el.className = 'glass pill' + (err ? ' err' : '');
+  clearTimeout(statusTimer); if (done) statusTimer = setTimeout(() => el.classList.add('fade'), 3500);
+}
 
 async function run(repoStr, path, demo) {
   try {
@@ -678,16 +698,18 @@ async function run(repoStr, path, demo) {
     state = { data, analysis: analyse(data) }; selected = -1;
     focus = null; $('focusBar').hidden = true;
     setupTimeline(); buildCity(); showStats(); showModel(); select(-1); showExtras();
-    status(`Built ${state.analysis.files.length} buildings from ${data.commits.length} commits.`);
+    status(`Built ${state.analysis.files.length} buildings from ${data.commits.length} commits`, false, true);
     if (!demo) history.replaceState(null, '', `#${data.name}${path ? ':' + path : ''}`);
   } catch (e) { console.warn(e); status(e.message, true); }
 }
 
 $('form').onsubmit = (e) => { e.preventDefault(); run($('repo').value, $('path').value.trim()); };
-document.querySelectorAll('.presets button').forEach((b) => (b.onclick = () => {
-  if (b.dataset.demo) return run('', '', true);
-  $('repo').value = b.dataset.repo; $('path').value = b.dataset.path || ''; run(b.dataset.repo, b.dataset.path || '');
-}));
+$('examples').onchange = (e) => {
+  const v = e.target.value; e.target.value = ''; if (!v) return;
+  if (v === 'demo') { $('repo').value = ''; $('path').value = ''; return run('', '', true); }
+  const [r, p] = v.split('|'); $('repo').value = r; $('path').value = p; run(r, p);
+};
+document.addEventListener('click', (e) => { if (!$('settings').contains(e.target)) $('settings').open = false; });
 ['colorBy', 'heightBy', 'coupling'].forEach((id) => ($(id).onchange = restyle));
 $('topDown').onchange = () => { restyle(); fitCamera(); };
 

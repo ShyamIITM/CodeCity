@@ -8,94 +8,119 @@
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
 <body>
-<header>
-  <h1>Code<span>City</span></h1>
-  <form id="form">
-    <input id="repo" placeholder="https://github.com/owner/repo  (or owner/repo)" autocomplete="off">
-    <input id="path" placeholder="subfolder (optional)" size="14">
-    <input id="token" type="password" placeholder="GitHub token (optional)" size="18">
-    <button type="submit">Build city</button>
+<header id="top">
+  <div class="brand">
+    <div class="logo">▦</div>
+    <div><h1>Code<span>City</span></h1><small>Git forensics for any repo</small></div>
+  </div>
+
+  <form id="form" class="repo-bar">
+    <input id="repo" placeholder="github.com/owner/repo" autocomplete="off" spellcheck="false">
+    <span class="sep"></span>
+    <input id="path" placeholder="sub-folder" autocomplete="off" spellcheck="false">
+    <button type="submit" class="btn primary">Build city</button>
   </form>
-  <div class="presets">
-    <button data-repo="facebook/react" data-path="packages">React</button>
-    <button data-repo="torvalds/linux" data-path="kernel">Linux /kernel</button>
-    <button data-repo="vuejs/core">Vue</button>
-    <button data-repo="ShyamIITM/CodeCity">This repo</button>
-    <button data-demo="1">Offline demo</button>
+
+  <div class="top-right">
+    <select id="examples" class="btn" aria-label="Examples">
+      <option value="">Examples…</option>
+      <option value="facebook/react|packages">React (packages/)</option>
+      <option value="vuejs/core|">Vue core</option>
+      <option value="torvalds/linux|kernel">Linux kernel (kernel/)</option>
+      <option value="ShyamIITM/CodeCity|">This project</option>
+      <option value="demo">Offline demo</option>
+    </select>
+    <details id="settings">
+      <summary class="btn icon" title="GitHub token">⚙</summary>
+      <div class="pop">
+        <label class="lbl">GitHub token <span class="muted">(optional)</span></label>
+        <input id="token" type="password" placeholder="ghp_…" autocomplete="off">
+        <p class="muted">Raises the API limit from 60 to 5,000 requests/hour so more history is analysed (40 → 300 commits). A token with no scopes is enough. Kept only for this browser tab.</p>
+      </div>
+    </details>
   </div>
 </header>
 
 <main>
   <div id="view">
-    <div id="timebar">
-      <button id="play" title="Replay history">▶</button>
+    <div id="toolbar" class="glass">
+      <div class="search"><span>⌕</span><input id="search" placeholder="Find a file…" list="filelist" spellcheck="false"></div>
+      <datalist id="filelist"></datalist>
+      <label class="field"><span>Colour</span>
+        <select id="colorBy">
+          <option value="risk">Bug risk (ML)</option>
+          <option value="hotspot">Hotspots</option>
+          <option value="churn">Churn</option>
+          <option value="age">Age</option>
+          <option value="owners">Bus factor</option>
+        </select>
+      </label>
+      <label class="field"><span>Height</span>
+        <select id="heightBy">
+          <option value="loc">Size</option>
+          <option value="churn">Churn</option>
+        </select>
+      </label>
+      <label class="toggle"><input type="checkbox" id="coupling" checked><i></i>Links</label>
+      <label class="toggle"><input type="checkbox" id="topDown"><i></i>2D</label>
+    </div>
+
+    <div id="status" class="glass pill">Loading…</div>
+    <div id="focusBar" class="glass" hidden><span id="focusLabel"></span><button id="clearFocus" class="btn sm">Clear</button></div>
+    <div id="legend" class="glass"></div>
+
+    <div id="timebar" class="glass">
+      <button id="play" class="btn icon" title="Replay history">▶</button>
       <input id="time" type="range" min="0" max="0" value="0">
       <span id="timeLabel">History</span>
     </div>
   </div>
+
   <aside id="panel">
     <nav id="tabs">
-      <button data-tab="city" class="on">City</button>
-      <button data-tab="start">Start here</button>
-      <button data-tab="pr">Review PR</button>
-      <button data-tab="people">People</button>
-      <button data-tab="report">Report</button>
+      <button data-tab="city" class="on"><b>◎</b>Explore</button>
+      <button data-tab="start"><b>⚑</b>Start here</button>
+      <button data-tab="pr"><b>⇄</b>Review</button>
+      <button data-tab="people"><b>☺</b>People</button>
+      <button data-tab="report"><b>☰</b>Report</button>
     </nav>
+
     <div class="tab on" id="tab-city">
-      <section>
-        <input id="search" placeholder="Find a file… (Enter)" list="filelist" style="width:100%;margin-bottom:8px">
-        <datalist id="filelist"></datalist>
-        <label>Color by
-          <select id="colorBy">
-            <option value="risk">Predicted bug risk (ML)</option>
-            <option value="hotspot">Hotspot (churn × size)</option>
-            <option value="churn">Churn (commits)</option>
-            <option value="age">Age (last change)</option>
-            <option value="owners">Bus factor (authors)</option>
-          </select>
-        </label>
-        <label>Height by
-          <select id="heightBy">
-            <option value="loc">Size (est. LOC)</option>
-            <option value="churn">Churn</option>
-          </select>
-        </label>
-        <label class="chk"><input type="checkbox" id="topDown"> 2D top-down</label>
-        <label class="chk"><input type="checkbox" id="coupling" checked> Show coupling arcs</label>
-        <div id="legend"></div>
-        <div id="focusBar" hidden><span id="focusLabel"></span> <button id="clearFocus">Clear</button></div>
-      </section>
-      <section id="status">Paste a repo URL or pick a preset.</section>
-      <section id="inspector"><em>Click a building to inspect it.</em></section>
+      <section id="inspector"></section>
       <section id="stats"></section>
       <section id="model"></section>
       <section id="hotlist"></section>
     </div>
+
     <div class="tab" id="tab-start"></div>
+
     <div class="tab" id="tab-pr">
       <section>
         <h3>Review a change before merging</h3>
-        <p class="hint">Paste a pull-request number/URL from this repo, <b>or</b> a list of file paths (one per line) you plan to change.</p>
+        <p class="hint">Paste a pull-request number or URL from this repo, <b>or</b> the file paths you plan to change (one per line).</p>
         <textarea id="prInput" rows="4" placeholder="1234&#10;— or —&#10;src/core/file0.ts&#10;src/net/file1.ts"></textarea>
-        <button id="prGo" class="primary">Analyse impact</button>
+        <button id="prGo" class="btn primary block">Analyse impact</button>
       </section>
       <section id="prOut"></section>
     </div>
+
     <div class="tab" id="tab-people"></div>
+
     <div class="tab" id="tab-report">
       <section>
         <h3>Code health report</h3>
-        <p class="hint">A Markdown summary you can paste into a GitHub issue, wiki or team doc.</p>
-        <button id="dlReport" class="primary">Download .md</button> <button id="cpReport">Copy</button>
+        <p class="hint">A Markdown summary to paste into a GitHub issue, wiki or team doc.</p>
+        <div class="grid2"><button id="dlReport" class="btn primary">Download .md</button><button id="cpReport" class="btn">Copy</button></div>
       </section>
       <section><pre id="reportPre"></pre></section>
     </div>
   </aside>
 </main>
+
 <div id="tip"></div>
 <div id="modal" hidden>
   <div class="box">
-    <div class="mhead"><b id="mTitle"></b><span id="mLinks"></span><button id="mClose">✕</button></div>
+    <div class="mhead"><b id="mTitle"></b><span id="mLinks"></span><button id="mClose" class="btn icon">✕</button></div>
     <div id="mStats"></div>
     <div class="mbody"><pre id="mCode"></pre></div>
   </div>
