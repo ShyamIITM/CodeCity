@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { predictRisk, isFix } from './risk.js';
+import { advice, onboarding, people, knowledgeLoss, changeImpact, analyseSource, resolveImport, reportMarkdown, GLOSSARY, isTest } from './insights.js';
 
 const $ = (id) => document.getElementById(id);
 const DAY = 86400000;
@@ -84,6 +85,7 @@ function demoData() {
   const files = [];
   for (const d of dirs) for (let i = 0, n = 4 + (rnd() * 14 | 0); i < n; i++)
     files.push({ path: `${d}/file${i}.${d === 'docs' ? 'md' : 'ts'}`, size: (200 + rnd() ** 3 * 40000) | 0 });
+  files.push({ path: 'README.md', size: 4200 }, { path: 'package.json', size: 1300 }, { path: 'CONTRIBUTING.md', size: 2600 }, { path: 'src/index.ts', size: 2400 });
   const authors = ['ana', 'bo', 'chen', 'dev', 'eli'];
   const commits = [];
   const now = Date.now(), seen = new Set();
@@ -220,7 +222,7 @@ let controls = new OrbitControls(camera, renderer.domElement);
 scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x202030, 1.2));
 const sun = new THREE.DirectionalLight(0xffffff, 1.4); sun.position.set(200, 400, 150); scene.add(sun);
 
-let city = null, state = null, selected = -1;
+let city = null, state = null, selected = -1, focus = null, tween = null;
 const SIZE = 400;
 
 function resize() {
@@ -300,6 +302,7 @@ function restyle() {
     m4.makeScale(hidden ? 0.001 : l.bw, l.ht, hidden ? 0.001 : l.bd).setPosition(l.cx, l.base, l.cz);
     city.bm.setMatrixAt(i, m4);
     const c = rampColor(by, live ? heat : metricT(f, by));
+    if (focus && !live) { const fc = focus.get(f.path); if (fc) c.set(fc); else c.multiplyScalar(0.16); }
     if (i === selected) c.set('#ffffff');
     city.bm.setColorAt(i, c);
   });
@@ -331,6 +334,20 @@ function drawArcs() {
   city.arcs = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8 }));
   city.group.add(city.arcs);
 }
+
+function flyTo(i) {
+  const l = city.lots[i]; if (!l) return;
+  const t1 = new THREE.Vector3(l.cx, l.base + l.ht / 2, l.cz);
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  const dist = $("topDown").checked ? 800 : 160 + l.ht * 2;
+  const p1 = $('topDown').checked ? new THREE.Vector3(l.cx, 800, l.cz + 0.01) : t1.clone().add(dir.multiplyScalar(dist));
+  tween = { t: 0, t0: controls.target.clone(), t1, p0: camera.position.clone(), p1 };
+  if ($('topDown').checked) { camera.zoom = 3; camera.updateProjectionMatrix(); }
+}
+function setFocus(map, label) {
+  focus = map; $('focusBar').hidden = !map; $('focusLabel').textContent = label || ''; restyle();
+}
+$('clearFocus').onclick = () => setFocus(null);
 
 function fitCamera() {
   const flat = $('topDown').checked;
@@ -368,28 +385,42 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   select(pick(e));
 });
 
-function select(i) {
+const g = (term) => ` title="${esc(GLOSSARY[term] || '')}" style="cursor:help;border-bottom:1px dotted #484f58"`;
+function select(i, fly) {
+  if (i === undefined) i = -1;
   selected = i; restyle();
-  if (i < 0) { $('inspector').innerHTML = '<em>Click a building to inspect it.</em>'; return; }
+  if (i < 0) { $('inspector').innerHTML = '<em>Click a building (or search a file) to inspect it.</em>'; return; }
+  if (fly) flyTo(i);
+  showTab('city');
   const f = city.lots[i].f, a = state.analysis;
   const coupled = a.coupling.filter((c) => c.a === f.path || c.b === f.path).slice(0, 5)
-    .map((c) => `<li data-p="${esc(c.a === f.path ? c.b : c.a)}">${esc(c.a === f.path ? c.b : c.a)} <small>(${c.n}× together)</small></li>`).join('');
-  const recent = state.data.commits.filter((c) => c.files.some((x) => x.path === f.path)).slice(0, 5)
-    .map((c) => `<li>${c.sha} ${esc(c.author)}: ${esc(c.msg)}</li>`).join('');
-  $('inspector').innerHTML = `<h3>Inspector</h3><div class="path">${esc(f.path)}</div><table>
-    <tr><td>Size</td><td>${(f.size / 1024).toFixed(1)} KB (~${f.loc} LOC)</td></tr>
-    <tr><td>Commits (sampled)</td><td>${f.churn}</td></tr>
+    .map((c) => `<li><span class="f" data-p="${esc(c.a === f.path ? c.b : c.a)}">${esc(c.a === f.path ? c.b : c.a)}</span><small>${c.n} commits together (${(c.deg * 100).toFixed(0)}%)</small></li>`).join('');
+  const recent = state.data.commits.filter((c) => c.files.some((x) => x.path === f.path)).sort((x, y) => y.date - x.date).slice(0, 5)
+    .map((c) => `<li>${isFix(c) ? '🐞 ' : ''}<code>${c.sha}</code> ${esc(c.author)}: ${esc(c.msg)}<small>${new Date(c.date).toISOString().slice(0, 10)}</small></li>`).join('');
+  const adv = advice(f, a).map(([lv, t]) => `<li class="${lv}">${esc(t)}</li>`).join('');
+  $('inspector').innerHTML = `<h3>Inspector</h3><div class="path">${esc(f.path)}</div>
+    <div class="btns"><button id="bCode">📄 View code</button><button id="bBlast">💥 Blast radius</button><button id="bOwn">👤 Who to ask</button>
+    <a href="https://github.com/${state.data.name}/blob/${state.data.branch}/${f.path}" target="_blank" rel="noopener"><button>GitHub ↗</button></a></div>
+    <h3>What this means for you</h3><ul class="adv">${adv}</ul>
+    <table>
+    <tr><td${g('Est. LOC')}>Size</td><td>${(f.size / 1024).toFixed(1)} KB (~${f.loc} LOC)</td></tr>
+    <tr><td${g('Churn')}>Commits (sampled)</td><td>${f.churn}</td></tr>
     <tr><td>Lines changed</td><td>${f.lines}</td></tr>
-    <tr><td>Last change</td><td>${f.last ? Math.round((Date.now() - f.last) / DAY) + ' days ago' : 'not in sample'}</td></tr>
-    <tr><td>Predicted bug risk</td><td>${(f.risk * 100).toFixed(0)} / 100</td></tr>
-    <tr><td>Bug-fix commits</td><td>${f.fixes}</td></tr>
-    <tr><td>Hotspot score</td><td>${(f.hotspot * 100).toFixed(0)}</td></tr>
-    <tr><td>Bus factor</td><td>${f.churn ? f.bus : '–'}</td></tr>
+    <tr><td${g('Age')}>Last change</td><td>${f.last ? Math.round((Date.now() - f.last) / DAY) + ' days ago' : 'not in sample'}</td></tr>
+    <tr><td${g('Predicted bug risk')}>Predicted bug risk</td><td>${(f.risk * 100).toFixed(0)} / 100</td></tr>
+    <tr><td${g('Bug-fix commit')}>Bug-fix commits</td><td>${f.fixes}</td></tr>
+    <tr><td${g('Hotspot')}>Hotspot score</td><td>${(f.hotspot * 100).toFixed(0)}</td></tr>
+    <tr><td${g('Bus factor')}>Bus factor</td><td>${f.churn ? f.bus : '–'}</td></tr>
     <tr><td>Top authors</td><td>${f.top.map(([n, c]) => `${esc(n)} (${c})`).join('<br>') || '–'}</td></tr></table>
-    ${coupled ? `<h3 style="margin-top:8px">Changes together with</h3><ol class="lnk">${coupled}</ol>` : ''}
-    ${recent ? `<h3 style="margin-top:8px">Recent commits</h3><ol>${recent}</ol>` : ''}
-    <p><a href="https://github.com/${state.data.name}/blob/${state.data.branch}/${f.path}" target="_blank" rel="noopener" style="color:#79c0ff">Open on GitHub ↗</a></p>`;
-  $('inspector').querySelectorAll('.lnk li').forEach((li) => (li.onclick = () => select(city.index.get(li.dataset.p))));
+    ${coupled ? `<h3 style="margin-top:10px"${g('Coupling')}>Usually changes together with</h3><ul class="lst">${coupled}</ul>` : ''}
+    ${recent ? `<h3 style="margin-top:10px">Recent commits</h3><ul class="lst">${recent}</ul>` : ''}`;
+  linkFiles($('inspector'));
+  $('bCode').onclick = () => openCode(f.path);
+  $('bBlast').onclick = () => runImpact([f.path], null, `Blast radius of ${f.path.split('/').pop()}`);
+  $('bOwn').onclick = () => { showTab('people'); const top = f.top[0]?.[0]; if (top) focusAuthor(top); };
+}
+function linkFiles(root) {
+  root.querySelectorAll('[data-p]').forEach((el) => (el.onclick = () => { const k = city.index.get(el.dataset.p); if (k !== undefined) select(k, true); }));
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -453,6 +484,189 @@ $('play').onclick = () => {
   }, 50);
 };
 
+// ---------------------------------------------------------------- tabs
+function showTab(name) {
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.id === 'tab-' + name));
+}
+document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+
+function showExtras() {
+  const { data, analysis: a } = state;
+  state.ob = onboarding(data, a); state.people = people(data, a);
+  $('filelist').innerHTML = a.files.map((f) => `<option value="${esc(f.path)}">`).join('');
+  showStart(); showPeople(); showReport(); $('prOut').innerHTML = '';
+}
+
+// ---------------------------------------------------------------- start here (beginners)
+function showStart() {
+  const { data, analysis: a, ob } = state;
+  const pct = (v) => (v * 100).toFixed(0) + '%';
+  const lc = ob.lastCommit;
+  $('tab-start').innerHTML = `
+  <section><h3>Welcome to ${esc(data.name)}</h3>
+    <p class="hint">New to this codebase? This page is generated from the repo itself: what to read first, how it is organised, and where it is safe to start.</p>
+    <table><tr><td>Main languages</td><td>${ob.languages.map(([e, s]) => `${esc(e)} ${pct(s)}`).join(', ')}</td></tr>
+    <tr><td>Test code share</td><td>${pct(ob.testShare)}</td></tr>
+    <tr><td>Last commit</td><td>${lc ? Math.round((Date.now() - lc.date) / DAY) + ' days ago' : '–'}</td></tr>
+    <tr><td>Contributors (sample)</td><td>${a.authors.size}</td></tr></table></section>
+  <section><h3>1 · Read these first</h3><ul class="lst">${ob.entries.map((e) => `<li><span class="f" data-p="${esc(e.path)}">${esc(e.path)}</span><small>${esc(e.why)}</small></li>`).join('') || '<li>No README / manifest found in this folder.</li>'}</ul>
+    <div class="btns"><button id="tour">🧭 Take the guided tour</button></div></section>
+  <section><h3>2 · How the code is organised</h3><ul class="lst">${ob.districts.slice(0, 10).map((d) => `<li><b>${esc(d.name)}${d.name.startsWith("(") ? "" : "/"}</b> — ${esc(d.purpose)}<small>${d.files} files · ${pct(d.share)} of the code${d.recent ? ` · ${d.recent} changed in last 30 days` : ''}</small></li>`).join('')}</ul></section>
+  <section><h3>3 · Good first files to read or change</h3><p class="hint">Small, low-risk, actively maintained code — ideal for a first contribution.</p>
+    <ul class="lst">${ob.firsts.map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>~${f.loc} lines · risk ${(f.risk * 100).toFixed(0)}/100 · ${f.owners} author(s)</small></li>`).join('') || '<li>Not enough history yet.</li>'}</ul></section>
+  <section><h3>4 · Be careful here</h3><p class="hint">Highest predicted bug risk — ask a maintainer before changing.</p>
+    <ul class="lst">${[...a.files].sort((x, y) => y.risk - x.risk).slice(0, 5).map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>risk ${(f.risk * 100).toFixed(0)}/100 · ask ${esc(f.top[0]?.[0] || '–')}</small></li>`).join('')}</ul></section>
+  <section><h3>Glossary</h3><dl class="gl">${Object.entries(GLOSSARY).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>`;
+  linkFiles($('tab-start'));
+  $('tour').onclick = tour;
+}
+async function tour() {
+  const stops = [...state.ob.entries.slice(0, 3).map((e) => [e.path, e.why]),
+    ...state.ob.districts.slice(0, 3).map((d) => { const f = state.analysis.files.filter((x) => x.path.slice(state.data.prefix.length).startsWith(d.name + '/')).sort((x, y) => y.loc - x.loc)[0]; return f && [f.path, `${d.name}/ — ${d.purpose}`]; }).filter(Boolean),
+    ...state.ob.firsts.slice(0, 2).map((f) => [f.path, 'A good first file to read'])];
+  for (const [p, why] of stops) {
+    const k = city.index.get(p); if (k === undefined) continue;
+    select(k, true); status(`🧭 Tour: ${why}`);
+    await new Promise((r) => setTimeout(r, 2600));
+  }
+  status('Tour finished — click any building to explore on your own.');
+}
+
+// ---------------------------------------------------------------- people / knowledge loss
+function showPeople() {
+  const { analysis: a } = state;
+  const rows = state.people.slice(0, 25).map((p) => {
+    const kl = knowledgeLoss(p.name, a);
+    return `<li><span class="f" data-a="${esc(p.name)}">${esc(p.name)}</span><small>${p.commits} commits · main owner of ${p.owns.length} files · <b style="color:${kl.share > 0.2 ? '#ff7b72' : '#8b949e'}">${(kl.share * 100).toFixed(0)}% of active code at risk if they leave</b> · last seen ${Math.round((Date.now() - p.last) / DAY)}d ago</small></li>`;
+  }).join('');
+  const solo = a.files.filter((f) => f.churn >= 4 && f.bus === 1).sort((x, y) => y.churn - x.churn).slice(0, 8);
+  $('tab-people').innerHTML = `<section><h3>Who knows what</h3><p class="hint">Click a person to light up the code they own and see what would be orphaned if they left (the "bus factor").</p><ul class="lst">${rows}</ul></section>
+    <section id="personOut"></section>
+    <section><h3>Single points of failure</h3><p class="hint">Busy files that only one person really knows. Pair-program or document these.</p><ul class="lst">${solo.map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>${f.churn} commits · ${esc(f.top[0][0])} made ${f.top[0][1]}</small></li>`).join('') || '<li>None found 🎉</li>'}</ul></section>`;
+  linkFiles($('tab-people'));
+  $('tab-people').querySelectorAll('[data-a]').forEach((el) => (el.onclick = () => focusAuthor(el.dataset.a)));
+}
+function focusAuthor(name) {
+  const a = state.analysis, kl = knowledgeLoss(name, a);
+  const m = new Map();
+  for (const f of a.files) if (f.authors.has(name)) m.set(f.path, '#3fb950');
+  for (const f of kl.files) m.set(f.path, '#ff2e4c');
+  setFocus(m, `${name}: green = touched, red = would be orphaned`);
+  $('personOut').innerHTML = `<h3>If ${esc(name)} left tomorrow</h3>
+    <p>${kl.files.length} files (${(kl.share * 100).toFixed(0)}% of active code) have no one else who knows them well:</p>
+    <ul class="lst">${kl.files.sort((x, y) => y.loc - x.loc).slice(0, 10).map((f) => `<li><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>~${f.loc} lines · ${f.authors.get(name)}/${f.churn} commits by ${esc(name)}</small></li>`).join('') || '<li>Nothing — knowledge is well shared.</li>'}</ul>`;
+  linkFiles($('personOut'));
+}
+
+// ---------------------------------------------------------------- PR / change impact
+$('prGo').onclick = async () => {
+  const raw = $('prInput').value.trim(); if (!raw || !state) return;
+  const num = raw.match(/^#?(\d+)$/) || raw.match(/\/pull\/(\d+)/);
+  try {
+    if (num) {
+      if (state.data.name.startsWith('demo/')) throw new Error('PR lookup needs a real GitHub repo — in the demo, paste file paths instead.');
+      $('prOut').innerHTML = '<em>Fetching pull request…</em>';
+      const token = sessionStorage.getItem('cc:token') || '';
+      const pr = await gh(`/repos/${state.data.name}/pulls/${num[1]}`, token);
+      const files = []; for (let pg = 1; pg <= 10; pg++) { const b = await gh(`/repos/${state.data.name}/pulls/${num[1]}/files?per_page=100&page=${pg}`, token); files.push(...b); if (b.length < 100) break; }
+      runImpact(files.map((f) => f.filename), pr, `PR #${pr.number}: ${pr.title}`);
+    } else runImpact(raw.split(/\s+/).filter(Boolean), null, 'Planned change');
+  } catch (e) { $('prOut').innerHTML = `<p style="color:#ff7b72">${esc(e.message)}</p>`; }
+};
+function runImpact(paths, pr, label) {
+  const a = state.analysis, r = changeImpact(paths, a, pr?.user?.login);
+  const m = new Map(); r.known.forEach((p) => m.set(p, '#ffffff')); r.impacted.forEach(([p]) => m.set(p, '#c77dff'));
+  setFocus(m, `${label}: white = changed, purple = likely affected`);
+  showTab('pr');
+  if (!pr) $('prInput').value = paths.join('\n');
+  const li = (p, small) => `<li><span class="f" data-p="${esc(p)}">${esc(p)}</span>${small ? `<small>${small}</small>` : ''}</li>`;
+  $('prOut').innerHTML = `<h3>${esc(label)}</h3>
+    ${pr ? `<p class="hint">by ${esc(pr.user.login)} · ${pr.changed_files} files · +${pr.additions}/−${pr.deletions} · <a style="color:#79c0ff" target="_blank" rel="noopener" href="${esc(pr.html_url)}">open ↗</a></p>` : ''}
+    <p>Overall review risk: <span class="pill ${r.level}">${r.level}</span> &nbsp; max file risk ${(r.maxRisk * 100).toFixed(0)}/100</p>
+    <h3>✅ Review checklist</h3><ul class="adv">
+      ${r.impacted.length ? `<li class="high">${r.impacted.length} file(s) usually change together with these but are <b>not</b> in this change — check they don't need updating too.</li>` : '<li class="ok">No forgotten co-change partners detected.</li>'}
+      ${r.missingTests.length ? `<li class="med">Tests exist for ${r.missingTests.length} changed file(s) but weren't updated: ${r.missingTests.map((p) => esc(p.split('/').pop())).join(', ')}.</li>` : ''}
+      ${r.hotspots.length ? `<li class="med">Touches hotspot(s): ${r.hotspots.map((p) => esc(p.split('/').pop())).join(', ')} — ask for a second reviewer.</li>` : ''}
+      ${r.reviewers.length ? `<li class="low">Suggested reviewers (know this code best): <b>${r.reviewers.map(([n]) => esc(n)).join(', ')}</b></li>` : ''}
+      ${r.unknown.length ? `<li class="info">${r.unknown.length} new/unknown file(s) (not in the analysed tree).</li>` : ''}
+    </ul>
+    <h3>Changed files (${r.known.length})</h3><ul class="lst">${r.known.map((p) => { const f = a.byPath.get(p); return li(p, `risk ${(f.risk * 100).toFixed(0)}/100 · ${f.churn} commits · ${f.fixes} past fixes`); }).join('')}</ul>
+    <h3>Blast radius — likely affected (${r.impacted.length})</h3><ul class="lst">${r.impacted.map(([p, v]) => li(p, `changed together with ${esc(v.via.split('/').pop())} in ${v.n} commits`)).join('') || '<li>None in sampled history.</li>'}</ul>
+    <div class="btns"><button id="cpChecklist">📋 Copy as PR comment</button></div>`;
+  linkFiles($('prOut'));
+  $('cpChecklist').onclick = () => {
+    const md = [`### CodeCity review: ${label}`, `Risk: **${r.level}**`, '',
+      ...r.impacted.map(([p, v]) => `- [ ] Check \`${p}\` (changed with \`${v.via}\` in ${v.n} past commits)`),
+      ...r.missingTests.map((p) => `- [ ] Update tests for \`${p}\``),
+      r.reviewers.length ? `\nSuggested reviewers: ${r.reviewers.map(([n]) => '@' + n).join(' ')}` : ''].join('\n');
+    navigator.clipboard?.writeText(md); $('cpChecklist').textContent = '✓ Copied';
+  };
+}
+
+// ---------------------------------------------------------------- report
+function showReport() {
+  state.report = reportMarkdown(state.data, state.analysis, state.ob, state.people);
+  $('reportPre').textContent = state.report;
+}
+$('dlReport').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([state.report], { type: 'text/markdown' }));
+  a.download = `codecity-${state.data.name.replace('/', '-')}.md`; a.click();
+};
+$('cpReport').onclick = () => { navigator.clipboard?.writeText(state.report); $('cpReport').textContent = '✓ Copied'; };
+
+// ---------------------------------------------------------------- code viewer with static analysis
+async function openCode(path) {
+  const f = state.analysis.byPath.get(path);
+  $('modal').hidden = false; $('mTitle').textContent = path; $('mCode').innerHTML = ''; $('mStats').textContent = 'Loading…';
+  $('mLinks').innerHTML = `<a target="_blank" rel="noopener" href="https://github.com/${state.data.name}/blob/${state.data.branch}/${path}">GitHub ↗</a> <a target="_blank" rel="noopener" href="https://github.com/${state.data.name}/commits/${state.data.branch}/${path}">History ↗</a>`;
+  let text;
+  try {
+    if (state.data.name.startsWith('demo/')) text = demoSource(path);
+    else if (f.size > 600000) throw new Error('File too large to preview (>600 KB).');
+    else {
+      const r = await fetch(`https://raw.githubusercontent.com/${state.data.name}/${state.data.branch}/${path.split('/').map(encodeURIComponent).join('/')}`);
+      if (!r.ok) throw new Error(`Could not load file (${r.status}).`);
+      text = await r.text();
+    }
+  } catch (e) { $('mStats').textContent = e.message; return; }
+  if (/\u0000/.test(text.slice(0, 2000))) { $('mStats').textContent = 'Binary file — no preview.'; return; }
+  const s = analyseSource(path, text);
+  const resolved = s.imports.map((i) => [i, resolveImport(i, path, state.analysis.byPath)]);
+  const cx = s.perFunc > 10 ? '#ff7b72' : s.perFunc > 5 ? '#e3b341' : '#3fb950';
+  $('mStats').innerHTML = `<span>${s.lines} lines (${s.codeLines} code, ${s.comment} comment, ${s.blank} blank)</span>
+    <span${g('Cyclomatic complexity')}>~${s.funcs} functions · complexity ${s.complexity} · <b style="color:${cx}">${s.perFunc.toFixed(1)} per function</b></span>
+    <span>comment ratio ${(s.commentRatio * 100).toFixed(0)}%</span><span>${s.todos.length} TODO/FIXME</span>
+    <span>predicted bug risk ${(f.risk * 100).toFixed(0)}/100</span>
+    ${resolved.length ? `<div class="imp">Imports: ${resolved.map(([i, p]) => p ? `<span data-p="${esc(p)}">${esc(i)}</span>` : `<em>${esc(i)}</em>`).join('')}</div>` : ''}
+    ${s.todos.length ? `<div class="imp">TODOs: ${s.todos.slice(0, 6).map((t) => `<em>L${t.line} ${t.tag}: ${esc(t.text)}</em>`).join('')}</div>` : ''}`;
+  const todoLines = new Set(s.todos.map((t) => t.line));
+  $('mCode').innerHTML = text.split('\n').slice(0, 5000).map((l, i) => `<span class="l${todoLines.has(i + 1) ? ' todo' : ''}">${esc(l) || ' '}</span>`).join('');
+  $('mStats').querySelectorAll('[data-p]').forEach((el) => (el.onclick = () => { $('modal').hidden = true; select(city.index.get(el.dataset.p), true); }));
+  // light up import graph in the city
+  const m = new Map([[path, '#ffffff']]); resolved.forEach(([, p]) => p && m.set(p, '#58a6ff'));
+  for (const g2 of state.analysis.files) if (g2.path !== path && g2.imports?.includes(path)) m.set(g2.path, '#f0883e');
+  f.imports = resolved.map(([, p]) => p).filter(Boolean);
+  if (m.size > 1) setFocus(m, `Imports of ${path.split('/').pop()} (blue)`);
+}
+$('mClose').onclick = () => ($('modal').hidden = true);
+$('modal').onclick = (e) => { if (e.target.id === 'modal') $('modal').hidden = true; };
+addEventListener('keydown', (e) => { if (e.key === 'Escape') $('modal').hidden = true; });
+function demoSource(path) {
+  const others = state.analysis.files.filter((x) => x.path !== path && /\.ts$/.test(x.path)).slice(0, 3);
+  const rel = (p) => { const a = path.split('/').slice(0, -1), b = p.split('/'); let i = 0; while (a[i] === b[i]) i++; return ('../'.repeat(a.length - i) || './') + b.slice(i).join('/').replace(/\.ts$/, ''); };
+  return `${others.map((o) => `import { helper } from '${rel(o.path)}';`).join('\n')}\n\n// Demo source for ${path}\n// TODO: split this function, it does too much\nexport function process(items, opts) {\n  if (!items || !items.length) return [];\n  const out = [];\n  for (const it of items) {\n    if (it.skip && !opts.force) continue;\n    out.push(it.ok ? helper(it) : null);\n  }\n  return out;\n}\n\nexport const ready = (x) => x?.ok || false;\n`;
+}
+
+// search
+$('search').onkeydown = (e) => {
+  if (e.key !== 'Enter' || !state) return;
+  const q = $('search').value.trim().toLowerCase(); if (!q) return;
+  const hit = state.analysis.files.find((f) => f.path.toLowerCase() === q) || state.analysis.files.find((f) => f.path.toLowerCase().includes(q));
+  if (hit) select(city.index.get(hit.path), true); else status(`No file matching "${q}".`, true);
+};
+
 // ---------------------------------------------------------------- wiring
 function status(msg, err) { $('status').textContent = msg; $('status').className = err ? 'err' : ''; }
 
@@ -462,7 +676,8 @@ async function run(repoStr, path, demo) {
     if ($('token').value) sessionStorage.setItem('cc:token', $('token').value.trim());
     const data = demo ? demoData() : await loadRepo(parseRepo(repoStr), path, token, status);
     state = { data, analysis: analyse(data) }; selected = -1;
-    setupTimeline(); buildCity(); showStats(); showModel(); select(-1);
+    focus = null; $('focusBar').hidden = true;
+    setupTimeline(); buildCity(); showStats(); showModel(); select(-1); showExtras();
     status(`Built ${state.analysis.files.length} buildings from ${data.commits.length} commits.`);
     if (!demo) history.replaceState(null, '', `#${data.name}${path ? ':' + path : ''}`);
   } catch (e) { console.warn(e); status(e.message, true); }
@@ -477,7 +692,14 @@ document.querySelectorAll('.presets button').forEach((b) => (b.onclick = () => {
 $('topDown').onchange = () => { restyle(); fitCamera(); };
 
 resize();
-renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+renderer.setAnimationLoop(() => {
+  if (tween) {
+    tween.t = Math.min(1, tween.t + 0.04); const e = 1 - (1 - tween.t) ** 3;
+    controls.target.lerpVectors(tween.t0, tween.t1, e); camera.position.lerpVectors(tween.p0, tween.p1, e);
+    if (tween.t >= 1) tween = null;
+  }
+  controls.update(); renderer.render(scene, camera);
+});
 const h = decodeURIComponent(location.hash.slice(1));
 if (h) { const [r, p = ''] = h.split(':'); $('repo').value = r; $('path').value = p; run(r, p); }
 else run('', '', true);

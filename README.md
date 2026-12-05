@@ -26,3 +26,12 @@ plus the learned feature weights.
 ## History replay
 The timeline slider / ▶ button replays the sampled commits: files appear when they are added,
 and glow by how recently they changed ("heat trail").
+
+## Features for real work
+| Tab | Who it helps | What it does |
+|---|---|---|
+| **City** | everyone | Search, fly-to, inspector with plain-English advice ("split this", "no tests found", "only X knows this"), code viewer with complexity, TODOs and import graph |
+| **Start here** | beginners | Auto-generated onboarding: files to read first, what each folder is for, good first files, risky areas, glossary, guided camera tour |
+| **Review PR** | reviewers | Paste a PR number or file list → risk level, forgotten co-change partners (blast radius), stale tests, suggested reviewers, copy-as-PR-comment checklist |
+| **People** | leads | Who owns what; "if X left" knowledge-loss simulation; single points of failure |
+| **Report** | teams | Downloadable Markdown health report (hotspots, risk, ownership, hidden dependencies, onboarding) |

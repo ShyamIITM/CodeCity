@@ -41,3 +41,43 @@ h3 { margin: 0 0 6px; font-size: 13px; color: #8b949e; text-transform: uppercase
 #model .w span:first-child { width: 120px; }
 #model .w i { display: inline-block; height: 8px; border-radius: 2px; }
 #model p { font-size: 12px; color: #8b949e; margin: 6px 0 0; }
+#panel { width: 340px; display: flex; flex-direction: column; overflow: hidden; }
+#tabs { display: flex; border-bottom: 1px solid #30363d; flex: none; }
+#tabs button { flex: 1; border: 0; border-radius: 0; background: transparent; padding: 9px 2px; font-size: 12.5px; border-bottom: 2px solid transparent; }
+#tabs button.on { border-bottom-color: #f0883e; color: #fff; }
+.tab { display: none; overflow-y: auto; flex: 1; }
+.tab.on { display: block; }
+.hint { font-size: 12px; color: #8b949e; margin: 4px 0 8px; }
+textarea { width: 100%; background: #0d1117; color: #c9d1d9; border: 1px solid #30363d; border-radius: 6px; padding: 6px; font: 12px ui-monospace, monospace; }
+button.primary { background: #238636; border-color: #2ea043; color: #fff; margin-top: 6px; }
+.adv { list-style: none; padding: 0; margin: 6px 0; font-size: 12.5px; }
+.adv li { padding: 5px 8px; border-left: 3px solid; margin: 4px 0; background: #0d1117; border-radius: 0 4px 4px 0; }
+.adv .high { border-color: #ff7b72; } .adv .med { border-color: #d29922; } .adv .low { border-color: #58a6ff; } .adv .info, .adv .ok { border-color: #3fb950; }
+.btns { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+.btns button { font-size: 12px; padding: 4px 8px; }
+.lst { list-style: none; padding: 0; margin: 4px 0; font-size: 12.5px; }
+.lst li { padding: 4px 0; border-bottom: 1px dashed #21262d; }
+.lst .f { color: #79c0ff; cursor: pointer; word-break: break-all; }
+.lst .f:hover { text-decoration: underline; }
+.lst small { color: #8b949e; display: block; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
+.pill.High { background: #da363333; color: #ff7b72; } .pill.Medium { background: #d2992233; color: #e3b341; } .pill.Low { background: #23863633; color: #3fb950; }
+.barrow { display: flex; align-items: center; gap: 6px; font-size: 12px; margin: 3px 0; }
+.barrow span:first-child { width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.barrow i { height: 8px; background: #f0883e; border-radius: 2px; display: inline-block; }
+dl.gl dt { font-weight: 600; color: #e6edf3; margin-top: 6px; font-size: 12.5px; } dl.gl dd { margin: 0; font-size: 12px; color: #8b949e; }
+#focusBar { margin-top: 8px; font-size: 12px; background: #1f6feb22; border: 1px solid #1f6feb; border-radius: 6px; padding: 5px 8px; display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+#focusBar[hidden] { display: none; }
+#reportPre { white-space: pre-wrap; font-size: 11px; color: #8b949e; margin: 0; }
+#modal { position: fixed; inset: 0; background: #000a; z-index: 20; display: flex; align-items: center; justify-content: center; }
+#modal[hidden] { display: none; }
+#modal .box { width: min(1000px, 94vw); height: 86vh; background: #0d1117; border: 1px solid #30363d; border-radius: 10px; display: flex; flex-direction: column; }
+.mhead { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid #30363d; }
+.mhead b { flex: 1; word-break: break-all; color: #79c0ff; } .mhead a { color: #79c0ff; font-size: 12px; }
+#mStats { padding: 8px 14px; border-bottom: 1px solid #30363d; font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px 18px; }
+#mStats .imp { width: 100%; } #mStats .imp span { cursor: pointer; color: #79c0ff; margin-right: 10px; } #mStats .imp em { color: #8b949e; margin-right: 10px; }
+.mbody { flex: 1; overflow: auto; }
+#mCode { margin: 0; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; counter-reset: ln; }
+#mCode .l { display: block; padding-right: 12px; white-space: pre; } #mCode .l::before { counter-increment: ln; content: counter(ln); display: inline-block; width: 48px; padding-right: 12px; text-align: right; color: #484f58; user-select: none; }
+#mCode .todo { background: #d2992226; }
+@media (max-width: 760px) { #panel { width: auto; max-height: 45vh; } }

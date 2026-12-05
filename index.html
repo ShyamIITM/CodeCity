@@ -34,34 +34,72 @@
     </div>
   </div>
   <aside id="panel">
-    <section>
-      <label>Color by
-        <select id="colorBy">
-          <option value="risk">Predicted bug risk (ML)</option>
-          <option value="hotspot">Hotspot (churn × size)</option>
-          <option value="churn">Churn (commits)</option>
-          <option value="age">Age (last change)</option>
-          <option value="owners">Bus factor (authors)</option>
-        </select>
-      </label>
-      <label>Height by
-        <select id="heightBy">
-          <option value="loc">Size (est. LOC)</option>
-          <option value="churn">Churn</option>
-        </select>
-      </label>
-      <label class="chk"><input type="checkbox" id="topDown"> 2D top-down</label>
-      <label class="chk"><input type="checkbox" id="coupling" checked> Show coupling arcs</label>
-      <div id="legend"></div>
-    </section>
-    <section id="status">Paste a repo URL or pick a preset.</section>
-    <section id="stats"></section>
-    <section id="model"></section>
-    <section id="inspector"><em>Click a building to inspect it.</em></section>
-    <section id="hotlist"></section>
+    <nav id="tabs">
+      <button data-tab="city" class="on">City</button>
+      <button data-tab="start">Start here</button>
+      <button data-tab="pr">Review PR</button>
+      <button data-tab="people">People</button>
+      <button data-tab="report">Report</button>
+    </nav>
+    <div class="tab on" id="tab-city">
+      <section>
+        <input id="search" placeholder="Find a file… (Enter)" list="filelist" style="width:100%;margin-bottom:8px">
+        <datalist id="filelist"></datalist>
+        <label>Color by
+          <select id="colorBy">
+            <option value="risk">Predicted bug risk (ML)</option>
+            <option value="hotspot">Hotspot (churn × size)</option>
+            <option value="churn">Churn (commits)</option>
+            <option value="age">Age (last change)</option>
+            <option value="owners">Bus factor (authors)</option>
+          </select>
+        </label>
+        <label>Height by
+          <select id="heightBy">
+            <option value="loc">Size (est. LOC)</option>
+            <option value="churn">Churn</option>
+          </select>
+        </label>
+        <label class="chk"><input type="checkbox" id="topDown"> 2D top-down</label>
+        <label class="chk"><input type="checkbox" id="coupling" checked> Show coupling arcs</label>
+        <div id="legend"></div>
+        <div id="focusBar" hidden><span id="focusLabel"></span> <button id="clearFocus">Clear</button></div>
+      </section>
+      <section id="status">Paste a repo URL or pick a preset.</section>
+      <section id="inspector"><em>Click a building to inspect it.</em></section>
+      <section id="stats"></section>
+      <section id="model"></section>
+      <section id="hotlist"></section>
+    </div>
+    <div class="tab" id="tab-start"></div>
+    <div class="tab" id="tab-pr">
+      <section>
+        <h3>Review a change before merging</h3>
+        <p class="hint">Paste a pull-request number/URL from this repo, <b>or</b> a list of file paths (one per line) you plan to change.</p>
+        <textarea id="prInput" rows="4" placeholder="1234&#10;— or —&#10;src/core/file0.ts&#10;src/net/file1.ts"></textarea>
+        <button id="prGo" class="primary">Analyse impact</button>
+      </section>
+      <section id="prOut"></section>
+    </div>
+    <div class="tab" id="tab-people"></div>
+    <div class="tab" id="tab-report">
+      <section>
+        <h3>Code health report</h3>
+        <p class="hint">A Markdown summary you can paste into a GitHub issue, wiki or team doc.</p>
+        <button id="dlReport" class="primary">Download .md</button> <button id="cpReport">Copy</button>
+      </section>
+      <section><pre id="reportPre"></pre></section>
+    </div>
   </aside>
 </main>
 <div id="tip"></div>
+<div id="modal" hidden>
+  <div class="box">
+    <div class="mhead"><b id="mTitle"></b><span id="mLinks"></span><button id="mClose">✕</button></div>
+    <div id="mStats"></div>
+    <div class="mbody"><pre id="mCode"></pre></div>
+  </div>
+</div>
 <script type="module" src="app.js"></script>
 </body>
 </html>
