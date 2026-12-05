@@ -299,3 +299,4 @@ h3 small.hint { text-transform: none; letter-spacing: 0; font-weight: 400; margi
 .fnlist small { grid-column: 1 / -1; color: var(--dim); }
 #mStats .outline { max-height: 210px; overflow: auto; }
 #mStats .outline .fnlist li { padding: 4px 0; }
+.howlink { display: inline-flex; align-items: center; text-decoration: none; color: var(--text); } .howlink:hover { text-decoration: none; border-color: var(--line2); } @media (max-width: 1100px) { .howlink { display: none; } }

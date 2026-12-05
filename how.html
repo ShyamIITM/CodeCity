@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How CodeCity works</title>
+<style>
+  :root { --bg:#0b0f14; --panel:#11161d; --card:#161c24; --line:#232b36; --text:#d5dde6; --muted:#8592a3; --dim:#5b6676;
+    --accent:#f0883e; --link:#6cb6ff; --green:#3fb950; --red:#ff6b6b; --amber:#e3b341; --blue:#58a6ff; --violet:#bc8cff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 Inter, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  a { color: var(--link); text-decoration: none; } a:hover { text-decoration: underline; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 16px; padding: 12px 24px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  header .brand { font-weight: 700; font-size: 17px; color: #fff; } header .brand span { color: var(--accent); }
+  header nav { display: flex; gap: 18px; font-size: 13.5px; margin-left: auto; flex-wrap: wrap; }
+  header nav a { color: var(--muted); }
+  main { max-width: 1020px; margin: 0 auto; padding: 28px 24px 80px; }
+  h1 { font-size: 34px; line-height: 1.2; margin: 18px 0 10px; color: #fff; }
+  h2 { font-size: 22px; margin: 56px 0 6px; color: #fff; scroll-margin-top: 70px; }
+  h3 { font-size: 15px; margin: 22px 0 6px; color: #fff; }
+  .lead { font-size: 17px; color: var(--muted); max-width: 760px; }
+  .sub { color: var(--muted); margin: 0 0 16px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 26px 0; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .stat b { display: block; font-size: 28px; line-height: 1.1; color: #fff; font-variant-numeric: tabular-nums; }
+  .stat small { color: var(--muted); font-size: 12.5px; }
+  .diagram { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; overflow-x: auto; }
+  .diagram svg { display: block; min-width: 860px; width: 100%; height: auto; }
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-top: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .card h3 { margin-top: 0; display: flex; gap: 10px; align-items: baseline; }
+  .card h3 i { font-style: normal; color: var(--accent); font-variant-numeric: tabular-nums; }
+  .card p, .card li { color: var(--muted); font-size: 14px; } .card ul { padding-left: 18px; margin: 6px 0 0; }
+  .card code, td code { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--text); background: #0d1218; padding: 1px 5px; border-radius: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .good { color: var(--green); } .bad { color: var(--red); }
+  .bar { display: inline-block; height: 8px; border-radius: 4px; vertical-align: middle; }
+  .sev { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; }
+  .sev.high { background: #da363326; color: var(--red); } .sev.medium { background: #d2992226; color: var(--amber); }
+  .sev.low { background: #1f6feb26; color: var(--blue); } .sev.info { background: #8592a326; color: var(--muted); }
+  .scroll { max-height: 520px; overflow: auto; border: 1px solid var(--line); border-radius: 12px; }
+  .scroll table th { position: sticky; top: 0; background: var(--panel); }
+  .note { border-left: 3px solid var(--amber); background: var(--card); padding: 10px 14px; border-radius: 0 10px 10px 0; color: var(--muted); font-size: 14px; }
+  .cta { display: inline-block; margin-top: 10px; background: #238636; color: #fff; font-weight: 600; padding: 9px 16px; border-radius: 8px; }
+  .cta:hover { text-decoration: none; background: #2ea043; }
+  .muted { color: var(--muted); }
+  @media (max-width: 700px) { h1 { font-size: 26px; } header nav { display: none; } }
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="./">Code<span>City</span></a>
+  <nav><a href="#architecture">Architecture</a><a href="#evidence">Evidence</a><a href="#model">Model</a><a href="#proof">Proof</a><a href="#rules">Rules</a><a href="#limits">Limits</a></nav>
+  <a class="cta" style="margin:0;padding:6px 12px;font-size:13.5px" href="./">Open the app</a>
+</header>
+<main>
+  <h1>How CodeCity works</h1>
+  <p class="lead">Paste a GitHub link and CodeCity reads the repository's files and history in your browser, then draws it as a city. Every warning comes with its evidence: the exact line of code, the commits behind a score, or a published vulnerability ID. No server and no install: it runs on free GitHub Pages and the public GitHub API.</p>
+  <div class="stats" id="stats"></div>
+
+  <h2 id="architecture">Architecture</h2>
+  <p class="sub">Everything on the left runs in your browser. The model on the right is trained ahead of time by a free GitHub Action and shipped as a small JSON file.</p>
+  <div class="diagram">
+    <svg viewBox="0 0 980 470" role="img" aria-label="CodeCity architecture diagram" font-family="Inter, system-ui, sans-serif">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5b6676"/></marker>
+      </defs>
+      <style>
+        .box { fill: #161c24; stroke: #2f3946; stroke-width: 1.2; rx: 10; }
+        .zone { fill: none; stroke: #232b36; stroke-dasharray: 5 5; rx: 16; }
+        .t { fill: #d5dde6; font-size: 13.5px; font-weight: 600; }
+        .s { fill: #8592a3; font-size: 11.5px; }
+        .z { fill: #5b6676; font-size: 11.5px; font-weight: 700; letter-spacing: .08em; }
+        .ln { stroke: #5b6676; stroke-width: 1.4; fill: none; marker-end: url(#ah); }
+        .acc { stroke: #f0883e; }
+      </style>
+      <rect class="zone" x="8" y="8" width="700" height="454"/><text class="z" x="26" y="32">IN YOUR BROWSER</text>
+      <rect class="zone" x="724" y="8" width="248" height="454"/><text class="z" x="742" y="32">OFFLINE (GITHUB ACTION)</text>
+
+      <rect class="box" x="26" y="52" width="170" height="70"/><text class="t" x="42" y="80">GitHub REST API</text><text class="s" x="42" y="100">tree · commits · file text</text>
+      <rect class="box" x="26" y="146" width="170" height="70"/><text class="t" x="42" y="174">OSV.dev</text><text class="s" x="42" y="194">known vulnerabilities</text>
+
+      <rect class="box" x="236" y="52" width="200" height="70"/><text class="t" x="252" y="80">History analysis</text><text class="s" x="252" y="100">churn · owners · co-changes</text>
+      <rect class="box" x="236" y="146" width="200" height="88"/><text class="t" x="252" y="174">Evidence scan</text><text class="s" x="252" y="194">49 rules · secret masking</text><text class="s" x="252" y="212">Web Worker</text>
+      <rect class="box" x="236" y="258" width="200" height="88"/><text class="t" x="252" y="286">Tree-sitter parser</text><text class="s" x="252" y="306">WebAssembly · 13 languages</text><text class="s" x="252" y="324">functions · complexity · calls</text>
+      <rect class="box" x="236" y="370" width="200" height="70"/><text class="t" x="252" y="398">Code signals</text><text class="s" x="252" y="418">LOC · fan-in · tests · issues</text>
+
+      <rect class="box" x="476" y="146" width="208" height="88" style="stroke:#f0883e"/><text class="t" x="492" y="174">Risk model</text><text class="s" x="492" y="194">explainable logistic regression</text><text class="s" x="492" y="212">+ per-file reasons</text>
+      <rect class="box" x="476" y="52" width="208" height="70"/><text class="t" x="492" y="80">3D city (Three.js)</text><text class="s" x="492" y="100">treemap · roofs · timeline</text>
+      <rect class="box" x="476" y="258" width="208" height="182"/><text class="t" x="492" y="286">What you see</text>
+      <text class="s" x="492" y="310">Issues — line-level proof</text><text class="s" x="492" y="330">Proof — rewind &amp; check</text><text class="s" x="492" y="350">Review — PR risk + new issues</text>
+      <text class="s" x="492" y="370">Start · People · Report</text><text class="s" x="492" y="390">Inspector — why this score</text><text class="s" x="492" y="410">Code viewer — functions</text>
+
+      <rect class="box" x="742" y="52" width="212" height="88"/><text class="t" x="758" y="80">94 public repositories</text><text class="s" x="758" y="100">8+ languages, cloned</text><text class="s" x="758" y="118">+ GitHub "bug" labels</text>
+      <rect class="box" x="742" y="170" width="212" height="88"/><text class="t" x="758" y="198">train/train.mjs</text><text class="s" x="758" y="218">same feature code as the app</text><text class="s" x="758" y="236">grouped 10-fold validation</text>
+      <rect class="box" x="742" y="290" width="212" height="70" style="stroke:#f0883e"/><text class="t" x="758" y="318">model.json</text><text class="s" x="758" y="338">weights + model card</text>
+
+      <path class="ln" d="M196,87 H236"/><path class="ln" d="M196,105 C216,105 216,190 236,190"/>
+      <path class="ln" d="M196,181 H236"/><path class="ln" d="M336,234 V258"/><path class="ln" d="M336,346 V370"/>
+      <path class="ln" d="M436,87 H476"/><path class="ln" d="M436,100 C456,100 456,175 476,175"/><path class="ln" d="M436,405 C460,405 460,215 476,215"/>
+      <path class="ln" d="M436,190 C456,190 456,290 476,290"/><path class="ln" d="M580,234 V258"/><path class="ln" d="M580,146 V122"/>
+      <path class="ln" d="M848,140 V170"/><path class="ln" d="M848,258 V290"/><path class="ln acc" d="M742,325 C700,325 720,190 684,190"/>
+    </svg>
+  </div>
+
+  <h2 id="evidence">1 · Evidence, not guesses</h2>
+  <p class="sub">A warning appears only if CodeCity can point at it.</p>
+  <div class="steps">
+    <div class="card"><h3><i>①</i>Line-level rules</h3><p>Every text file is scanned in a background thread. Each finding carries the file, the line, the code, why it matters, how to fix it, and the public weakness ID (CWE) it maps to. Secrets are shown masked.</p></div>
+    <div class="card"><h3><i>②</i>A real parser</h3><p>Code in 13 languages is parsed into a syntax tree with Tree-sitter, the parser GitHub uses for code navigation. That gives exact functions, complexity and call sites. Pattern matches that turn out to sit inside comments are thrown away.</p></div>
+    <div class="card"><h3><i>③</i>Known vulnerabilities</h3><p>Dependency versions from 9 lock-file formats are checked against OSV.dev, Google's open vulnerability database. Each hit shows the advisory ID and the fixed version.</p></div>
+    <div class="card"><h3><i>④</i>Confidence labels</h3><p><b>Certain</b>: the matched text is the problem (a key, a conflict marker). <b>Likely</b>: a known-dangerous pattern (SQL built from strings). <b>Check</b>: worth a human look. False alarms can be dismissed and stay dismissed.</p></div>
+  </div>
+
+  <h2 id="model">2 · The risk model: trained, tested, explainable</h2>
+  <p class="sub" id="modelLead">Loading model.json…</p>
+  <div class="steps">
+    <div class="card"><h3><i>Q</i>What does it predict?</h3><p>Which files will need a <b>bug fix</b> in the next 100 commits. It learns from snapshots of real projects: the 300 (or 100) commits the app would see, then what actually happened next.</p></div>
+    <div class="card"><h3><i>L</i>What counts as a bug?</h3><p id="labelRule">A commit whose message reports a fix, minus cosmetic commits (typo, lint, formatting, docs, CI, dependency bumps) and minus commits that only touch docs, tests or config. Where a project uses GitHub "bug" labels, commits that reference those issues count as confirmed bugs.</p></div>
+    <div class="card"><h3><i>V</i>How is it tested?</h3><p>Grouped 10-fold cross-validation by repository: every project is scored by a model that <b>never saw it</b>. It is compared with the obvious baseline, "the most-edited files are the riskiest".</p></div>
+    <div class="card"><h3><i>E</i>Why trust a score?</h3><p>Every score shows the signals behind it (e.g. "7 bug-fix commits", "imported by 14 files") as bars, and links to the actual commits. Repos with under 10 commits get no score at all.</p></div>
+  </div>
+  <h3>What the model learned</h3>
+  <p class="sub">Weights on signals that are normalised within each repo. Red raises risk, blue lowers it.</p>
+  <div class="card" id="weights">Loading…</div>
+  <h3>Scores on projects the model never saw</h3>
+  <div class="scroll"><table id="perRepo"><tr><td>Loading…</td></tr></table></div>
+
+  <h2 id="proof">3 · Prove it on any repo</h2>
+  <div class="steps">
+    <div class="card"><h3><i>⟲</i>Proof tab</h3><p>Pick a past date. CodeCity predicts using <b>only the history before it</b>, then shows which of its top 10 files really needed bug fixes afterwards, with commit links. It compares against picking at random and against picking the most-edited files, and lists the files it missed.</p></div>
+    <div class="card"><h3><i>⇄</i>Review tab</h3><p>Paste a pull request. You get a risk level built from measured facts: size, spread, bug-prone files, recent fixes, forgotten co-changes, the author's experience with these files, and tests. It also lists proven issues on the <b>exact lines the PR adds</b>, found by scanning the PR's new code.</p></div>
+    <div class="card"><h3><i>✓</i>Automated tests</h3><p><b>209 checks</b> run on every training run: each rule has code that must trigger it and code that must not, plus tests for bug-fix detection, code signals, risk prediction and PR scoring.</p></div>
+  </div>
+
+  <h2 id="rules">4 · Rule catalogue</h2>
+  <p class="sub" id="ruleLead">Loading rules…</p>
+  <div class="scroll"><table id="ruleTable"></table></div>
+
+  <h2 id="limits">5 · Limits, stated plainly</h2>
+  <div class="note">
+    <ul style="margin:0;padding-left:18px">
+      <li>A risk score ranks files by how likely they are to need a fix. It never proves a bug exists. Proven problems are in the Issues tab.</li>
+      <li>Bugs are detected from commit messages and labels. Projects that never write "fix" or use labels are under-counted.</li>
+      <li>Without a token, GitHub allows 60 requests per hour, so only ~40 commits are analysed. A free read-only token raises this to 300.</li>
+      <li>Rules match patterns, and the parser removes matches in comments. Data-flow analysis (does user input really reach this query?) is out of scope, which is why those findings say "likely", not "certain".</li>
+      <li>"Called N times" is matched by function name across files. Two different functions with the same name are counted together.</li>
+      <li>Ruby isn't parsed yet (its grammar needs a newer parser runtime), so Ruby uses the text-based checks.</li>
+    </ul>
+  </div>
+  <p style="margin-top:28px"><a class="cta" href="./">Open CodeCity →</a></p>
+</main>
+<script type="module">
+  import { RULES, cweUrl } from './scan.js';
+  import { FEATURE_DEFS } from './risk.js';
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const langs = new Set(RULES.flatMap((r) => (Array.isArray(r.langs) ? r.langs : [])));
+  $('ruleLead').textContent = `${RULES.length} rules. "any" means every text file; "code" means every supported source language.`;
+  $('ruleTable').innerHTML = '<tr><th>Rule</th><th>Severity</th><th>Applies to</th><th>Standard</th></tr>' + RULES.map((r) =>
+    `<tr><td><b>${esc(r.title || r.id)}</b><br><span class="muted" style="font-size:12.5px">${esc(r.why || '')}</span></td><td><span class="sev ${r.sev}">${r.sev}</span></td>
+      <td>${r.langs === '*' ? 'any file' : r.langs === 'code' ? 'code' : esc(r.langs.join(', '))}</td><td>${r.cwe ? `<a href="${cweUrl(r.cwe)}" target="_blank" rel="noopener">CWE-${r.cwe}</a>` : '–'}</td></tr>`).join('');
+  const stat = (v, l) => `<div class="stat"><b>${v}</b><small>${l}</small></div>`;
+  let M = null; try { const r = await fetch('model.json'); if (r.ok) M = await r.json(); } catch { /* offline */ }
+  const L = M?.loro;
+  $('stats').innerHTML = stat(RULES.length, 'evidence rules') + stat('13', 'languages parsed (Tree-sitter)') +
+    (M ? stat(M.repos, 'repos the model learned from') + stat(L ? L.auc.toFixed(2) : '–', `AUC on unseen repos (baseline ${L ? L.baseAuc.toFixed(2) : '–'})`) + stat(`${L?.beatsBaseline ?? '–'}/${L?.repos ?? M.repos}`, 'repos where it beats the baseline') : '') + stat('209', 'automated tests');
+  if (M) {
+    $('modelLead').innerHTML = `Model trained ${esc(M.date)} on <b>${M.repos}</b> public repositories (${(M.commits || 0).toLocaleString()} commits${M.snapshots ? `, ${M.snapshots} history snapshots` : ''}). On repositories it never saw, it ranks files at AUC <b>${L.auc.toFixed(2)}</b>, against ${L.baseAuc.toFixed(2)} for “most edited files” (1.0 = perfect, 0.5 = coin flip).${M.eval?.clean100 ? ` With only 100 commits of history: ${M.eval.clean100.auc.toFixed(2)} vs ${M.eval.clean100.baseAuc.toFixed(2)}.` : ''}${M.eval?.conf300 ? ` Against confirmed bugs only (issues labelled “bug”): ${M.eval.conf300.auc.toFixed(2)} vs ${M.eval.conf300.baseAuc.toFixed(2)}.` : ''}`;
+    if (M.labels?.rule) $('labelRule').textContent = M.labels.rule + (M.labels.confirmedRepos ? ` ${M.labels.confirmedRepos} of the training repos had bug labels.` : '');
+    const names = M.features || ['churn', 'size', 'lines', 'authors', 'minor', 'partners', 'fixes', 'recency'];
+    const w = names.map((k, j) => [FEATURE_DEFS[k]?.[0] || k, M.w[j]]).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])), mx = Math.max(...w.map((x) => Math.abs(x[1])));
+    $('weights').innerHTML = '<table>' + w.map(([n, v]) => `<tr><td>${esc(n)}</td><td style="width:45%"><span class="bar" style="width:${(Math.abs(v) / mx) * 100}%;background:${v > 0 ? 'var(--red)' : 'var(--blue)'}"></span></td><td class="num">${v > 0 ? '+' : ''}${v.toFixed(2)}</td></tr>`).join('') + '</table>';
+    $('perRepo').innerHTML = '<tr><th>Held-out repository</th><th class="num">CodeCity AUC</th><th class="num">Most-edited baseline</th></tr>' +
+      L.perRepo.slice().sort((a, b) => b.auc - a.auc).map((r) => `<tr><td><a href="https://github.com/${esc(r.repo)}" target="_blank" rel="noopener">${esc(r.repo)}</a></td><td class="num ${r.auc > r.baseAuc ? 'good' : 'bad'}">${r.auc.toFixed(2)}</td><td class="num">${r.baseAuc.toFixed(2)}</td></tr>`).join('');
+  } else { $('modelLead').textContent = 'model.json could not be loaded.'; $('weights').textContent = '–'; $('perRepo').innerHTML = ''; }
+</script>
+</body>
+</html>
