@@ -261,13 +261,14 @@ code.snip { display: block; margin-top: 4px; padding: 5px 8px; background: var(-
 /* proof */
 .proof-score { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
 .proof-score div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
-.proof-score b { display: block; font-size: 22px; line-height: 1.1; }
-.proof-score small { color: var(--dim); font-size: 11px; }
+.proof-score b { display: block; font-size: 19px; line-height: 1.15; white-space: nowrap; }
+.proof-score small { display: block; margin-top: 4px; line-height: 1.35; }
+.proof-score small { color: var(--muted); font-size: 11.5px; }
 .proof-score .win b { color: var(--green); }
 .proof-cut { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
 .proof-cut input { flex: 1; }
 .proof-list { list-style: none; padding: 0; margin: 6px 0; font-size: 12.5px; }
-.proof-list li { display: grid; grid-template-columns: 22px 1fr auto; gap: 6px; padding: 7px 0; border-bottom: 1px solid #1b222b; align-items: start; }
+.proof-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 6px; padding: 7px 0; border-bottom: 1px solid #1b222b; align-items: start; }
 .proof-list .rk { color: var(--dim); text-align: right; }
 .proof-list .ok { color: var(--green); font-weight: 700; } .proof-list .no { color: var(--dim); }
 .proof-list small { display: block; color: var(--dim); margin-top: 2px; }
@@ -405,3 +406,19 @@ td small.muted { margin-left: 4px; }
 ol.plan { grid-template-columns: minmax(0, 1fr); }
 .fix, .occ li, .sub { min-width: 0; }
 pre.diff { max-width: 100%; }
+
+/* bug origins list (Risk tab) */
+.origin-facts { margin: 4px 0 6px; padding-left: 18px; font-size: 13px; line-height: 1.5; }
+.origin-facts li { margin: 2px 0; }
+.sub-h { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); }
+.origin-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.origin-list li { min-width: 0; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; font-size: 13px; line-height: 1.45; }
+.origin-list a { color: var(--link); overflow-wrap: anywhere; }
+.ol-fix { display: flex; gap: 6px; align-items: baseline; font-weight: 600; }
+.ol-fix .ic { color: var(--green); flex: none; transform: translateY(2px); }
+.ol-cause { margin-top: 4px; color: var(--muted); }
+.ol-cause .lbl { color: var(--muted); }
+.ol-cause code { color: var(--text, #e6edf3); }
+.ol-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
+.ol-meta span { font-size: 11.5px; padding: 1px 7px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); }
+.origin-list code.snip { margin-top: 8px; white-space: pre; overflow-x: auto; word-break: normal; }

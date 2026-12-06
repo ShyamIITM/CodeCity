@@ -61,6 +61,7 @@ document.addEventListener('click', async (e) => {
   out.innerHTML = originHtml(r); b.disabled = false;
 });
 // Repo-wide: trace the most recent bug fixes and summarise where bugs come from (never who).
+const firstLine = (m, n) => { const l = String(m).split('\n')[0]; return l.length > n ? l.slice(0, n - 1) + '…' : l; };
 export function szzHtml() {
   const szz = ctx.szz;
   const fixes = sortedCommits().filter(isFix).reverse(), N = Math.min(12, fixes.length), demo = ctx.state.data.name.startsWith('demo/');
@@ -74,13 +75,21 @@ export function szzHtml() {
   return `<section id="szzSec">${head}
     <div class="proof-score">
       <div><b>${days(S.medianDays).replace(' earlier', '')}</b><small>median time a bug lived before its fix</small></div>
-      <div class="${S.medianSize > S.baselineSize * 1.5 ? 'win' : ''}"><b>${isNaN(S.medianSize) ? '–' : S.medianSize}</b><small>lines changed by the median bug-introducing commit (typical commit here: ${isNaN(S.baselineSize) ? '–' : S.baselineSize})</small></div>
-      <div><b>${S.fixInduced}/${S.traced}</b><small>bugs introduced by an earlier fix</small></div>
+      <div class="${S.medianSize > S.baselineSize * 1.5 ? 'win' : ''}"><b>${isNaN(S.medianSize) ? '–' : Math.round(S.medianSize)} lines</b><small>median size of a bug-introducing commit · typical commit: ${isNaN(S.baselineSize) ? '–' : Math.round(S.baselineSize)}</small></div>
+      <div><b>${S.fixInduced} of ${S.traced}</b><small>bugs introduced by an earlier fix</small></div>
     </div>
-    <p class="hint">${S.traced} of ${S.fixes} fixes traced. ${pct(S.bigShare)} of the bug-introducing commits changed over 200 lines, vs ${pct(S.bigBaseline)} of all analysed commits. ${S.within30} bug${S.within30 === 1 ? '' : 's'} were fixed within a month; ${S.overYear} lived over a year. This looks at commits, sizes and time, never at people.</p>
-    <ul class="proof-list">${szz.traces.filter((t) => t.origins.length).map((t) => { const o = t.origins[0]; return `<li><div>${commitLink(t.fix.sha, esc(t.fix.msg.slice(0, 70)))}
-      <small>⟵ ${commitLink(o.sha, `<code>${esc(o.sha.slice(0, 7))}</code> ${esc((o.msg || '').slice(0, 60))}`)} · ${days(o.days)}${o.size != null ? ` · ${o.size} lines` : ''}</small>
-      ${o.sample[0] ? `<code class="snip">${esc(o.sample[0].text)}</code>` : ''}</div><span class="no" title="lines blamed">${o.lines}/${t.lines}</span></li>`; }).join('')}</ul>
+    <ul class="origin-facts">
+      <li>${S.traced} of ${S.fixes} recent fixes traced.</li>
+      <li><b>${pct(S.bigShare)}</b> of bug-introducing commits changed over 200 lines, against ${pct(S.bigBaseline)} of all commits.</li>
+      <li>${S.within30} fixed within a month; <b>${S.overYear}</b> lived over a year.</li>
+    </ul>
+    <p class="hint">Based on commits, sizes and time, never on people.</p>
+    <h4 class="sub-h">Each fix and the change that caused it</h4>
+    <ul class="origin-list">${szz.traces.filter((t) => t.origins.length).map((t) => { const o = t.origins[0]; return `<li>
+      <div class="ol-fix">${icon('check', 'ic sm')}${commitLink(t.fix.sha, esc(firstLine(t.fix.msg, 90)))}</div>
+      <div class="ol-cause"><span class="lbl">Introduced by</span> ${commitLink(o.sha, `<code>${esc(o.sha.slice(0, 7))}</code> ${esc(firstLine(o.msg || '', 70))}`)}</div>
+      <div class="ol-meta"><span>${days(o.days)}</span>${o.size != null ? `<span>${o.size} lines changed</span>` : ''}<span title="Lines the fix changed that this commit last wrote">${o.lines} of ${t.lines} fixed lines</span></div>
+      ${o.sample[0] ? `<code class="snip">${esc(o.sample[0].text.trim())}</code>` : ''}</li>`; }).join('')}</ul>
     ${S.untraced.length ? `<p class="hint">Not traced: ${S.untraced.map((u) => `${commitLink(u.sha, esc(u.msg.slice(0, 40)))} (${esc(u.reason || '')})`).join(' · ')}</p>` : ''}
   </section>`;
 }
