@@ -7,7 +7,8 @@
 import { ruleInfo, isTestPath } from './scan.js';
 
 const SEVW = { high: 10, medium: 5, low: 2, info: 1 };
-const CONFW = { certain: 1, likely: 0.85, check: 0.5 };
+// "check" = a pattern match that tracing could not confirm (e.g. SQL text inside a query builder)
+const CONFW = { certain: 1, likely: 0.85, check: 0.3 };
 export const SECURITY = /^(taint-|secret-|sql-injection|command-injection|eval$|vulnerable-dependency|key-file|env-committed|js-xss|js-jwt|js-cors|php-superglobal|ruby-html-safe|weak-|tls-|py-unsafe-deserialize|py-debug-true|gha-pr-target|sh-curl-pipe|c-unsafe-function)/;
 
 /** True for security rules (as opposed to bug-prone patterns and style). */
@@ -43,12 +44,12 @@ export function actionPlan({ findings = [], files = [], arch = null, functions =
   for (const { x, extra } of groups.values()) {
     const sec = SECURITY.test(x.rule), n = 1 + extra.length, r = ruleInfo(x.rule) || {};
     // test code and fixtures rarely ship: leaked secrets still matter there, the rest much less
-    const inTest = isTestPath(x.file), secret = /^(secret-|key-file|env-committed)/.test(x.rule);
+    const inTest = isTestPath(x.file), secret = /^(secret-(aws-key|github-token|google-key|stripe-key|slack-token)|env-committed)$/.test(x.rule); // a leaked API token matters even in a test; test keys, certs and fake DB URLs are throwaway
     const fix = fixFor ? fixFor(x) : null;
     const traced = x.rule.startsWith('taint-');
     const score = SEVW[x.sev] * (CONFW[x.conf] ?? 0.7) * radius(x.file) * (sec ? 1.5 : 1) * (1 + Math.log2(n) / 4) * (inTest ? (secret ? 0.5 : 0.2) : 1);
     items.push({
-      id: `f:${x.rule}|${x.file}`, kind: sec ? 'security' : 'bug', sev: x.sev,
+      id: `f:${x.rule}|${x.file}`, kind: sec ? 'security' : 'bug', sev: x.sev, review: x.conf === 'check',
       title: `${x.title || r.title || x.rule}${n > 1 ? ` (${n}×)` : ''}${inTest ? ' in test code' : ''}`,
       why: traced ? `Untrusted input reaches a dangerous call. ${x.detail || ''}`.trim() : [x.detail, r.why].filter(Boolean).map((t) => t.replace(/[.\s]*$/, '.')).join(' ') || 'Found by the scanner.',
       action: fix ? fix.title : r.fix || 'Review and fix the flagged line.',
@@ -69,12 +70,16 @@ export function actionPlan({ findings = [], files = [], arch = null, functions =
   }
 
   // 3. import cycles: modules that can't be changed, loaded or tested separately
-  for (const c of arch?.cycles || []) {
+  // at most 3 cycles here (the biggest first); the Architecture view lists all of them
+  for (const c of [...(arch?.cycles || [])].sort((x, y) => y.files.length - x.files.length).slice(0, 3)) {
     const loop = c.loop || c.files;
-    const score = 4 * (1 + Math.log2(c.files.length)) * Math.max(...c.files.map(radius));
-    items.push({ id: `c:${c.files.join(',')}`, kind: 'design', sev: c.files.length > 4 ? 'high' : 'medium',
+    // design debt, not an emergency: a 134-file cycle in a mature framework must not outrank a traced injection.
+    // In Java/Kotlin/C#/PHP, classes that reference each other load lazily: coupling, not a load-order hazard.
+    const typed = c.files.every((f) => /\.(java|kt|scala|cs|php)$/.test(f)) ? 0.6 : 1;
+    const score = typed * 3 * (1 + Math.min(3, Math.log2(c.files.length) / 2)) * Math.max(...c.files.map(radius));
+    items.push({ id: `c:${c.files.join(',')}`, kind: 'design', sev: 'medium',
       title: `Break the import cycle between ${c.files.length} files`,
-      why: `${loop.map(base).join(' → ')}: these files import each other, so none can be loaded, tested or reused alone.`,
+      why: `${loop.map(base).join(' → ')}: these files depend on each other in a loop, so none can be changed, tested or reused on its own.`,
       action: 'Move the shared part into a new module both sides import, or invert one dependency.',
       effort: c.files.length > 4 ? 'L' : 'M', file: loop[0], score, evidence: { cycle: c } });
   }
@@ -123,6 +128,6 @@ export function testReach(deps) {
 /** Markdown checklist to paste into a GitHub issue. */
 export function planChecklist(items, repo = '') {
   const lines = [`## CodeCity action plan${repo ? ` for ${repo}` : ''}`, '', 'Ordered by severity × confidence × how many files depend on it. Effort: S < 1 h, M ≈ half a day, L ≥ 1 day.', ''];
-  for (const it of items) lines.push(`- [ ] **${it.title}** — \`${it.file}${it.line ? ':' + it.line : ''}\` (${it.sev}, effort ${it.effort})  \n  ${it.why} ${it.action}`);
+  for (const it of items) lines.push(`- [ ] **${it.title}** — \`${it.file}${it.line ? ':' + it.line : ''}\` (${it.sev}${it.review ? ', needs review' : ''}, effort ${it.effort})  \n  ${it.why} ${it.action}`);
   return lines.join('\n') + '\n';
 }

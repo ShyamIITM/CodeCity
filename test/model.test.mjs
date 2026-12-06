@@ -42,6 +42,23 @@ ok(L.get('src/c.js').fanIn === 2, 'fan-in counts importers');
 ok(L.get('src/a.js').fanOut === 2, 'fan-out counts resolved imports');
 ok(L.get('src/c.js').hasTest === 1 && L.get('src/b.js').hasTest === 0, 'matching test file detected');
 ok(L.get('src/d.py').known === false && L.get('src/d.py').code === true, 'unread code file marked unknown');
+// found on google/gson: JsonReaderTest.java (CamelCase) tests JsonReader.java; Java imports resolve to files
+{
+  const J = 'gson/src/main/java/com/google/gson/', T = 'gson/src/test/java/com/google/gson/';
+  const src = { [J + 'stream/JsonReader.java']: 'package com.google.gson.stream;\nimport com.google.gson.Strictness;\nclass JsonReader {}', [J + 'Strictness.java']: 'package com.google.gson;\nenum Strictness {}',
+    [T + 'stream/JsonReaderTest.java']: 'import static com.google.gson.stream.JsonToken.NAME;\nclass JsonReaderTest {}', [J + 'stream/JsonToken.java']: 'enum JsonToken {}', [T + 'TestGson.java']: 'class TestGson {}', [J + 'Gson.java']: 'class Gson {}' };
+  const jm = linkMetrics(new Map(Object.entries(src).map(([p, t]) => [p, fileMetrics(p, t)])), Object.keys(src));
+  ok(jm.get(J + 'stream/JsonReader.java').hasTest === 1, 'CamelCase FooTest.java counts as a test of Foo.java');
+  ok(jm.get(J + 'Gson.java').hasTest === 1, 'TestFoo.java counts as a test of Foo.java');
+  ok(jm.get(J + 'Strictness.java').fanIn === 1 && jm.get(J + 'stream/JsonToken.java').fanIn === 1, 'Java imports (and import static Type.member) resolve to files', [...jm].map(([p, v]) => [p, v.fanIn]));
+}
+// found on laravel/framework: tests import classes with `use Illuminate\\Database\\Query\\Builder;`
+{
+  const php = { 'src/Illuminate/Database/Query/Builder.php': '<?php\nnamespace Illuminate\\Database\\Query;\nclass Builder {}',
+    'tests/Database/DatabaseQueryBuilderTest.php': '<?php\nuse Illuminate\\Database\\Query\\Builder;\nuse Mockery as m;\nclass DatabaseQueryBuilderTest {}' };
+  const pm = linkMetrics(new Map(Object.entries(php).map(([p, t]) => [p, fileMetrics(p, t)])), Object.keys(php));
+  ok(pm.get('src/Illuminate/Database/Query/Builder.php').fanIn === 1, 'PHP use statements resolve to files (PSR-4)');
+}
 const py = linkMetrics(new Map([['pkg/core.py', fileMetrics('pkg/core.py', 'from ._compat import x\nfrom pkg.util import y\n')]]), ['pkg/core.py', 'pkg/_compat.py', 'pkg/util.py']);
 ok(py.get('pkg/core.py').fanOut === 2 && py.get('pkg/_compat.py').fanIn === 1 && py.get('pkg/util.py').fanIn === 1, 'python relative + absolute imports resolve');
 

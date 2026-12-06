@@ -20,12 +20,16 @@ export function linkMetrics(metrics, paths) {
   // index for Python absolute imports (resolveImport scans every key otherwise)
   const pyIdx = new Map();
   for (const p of paths) if (p.endsWith('.py')) { const k = p.replace(/(\/__init__)?\.py$/, ''); const parts = k.split('/'); for (let i = 0; i < parts.length; i++) pyIdx.set(parts.slice(i).join('/'), p); }
+  // JVM: com.acme.pkg.Type lives at <source root>/com/acme/pkg/Type.java
+  const jvmIdx = new Map();
+  for (const p of paths) if (/\.(java|kt|scala|php)$/.test(p)) { const parts = p.replace(/\.\w+$/, '').split('/'); for (let i = 0; i < parts.length; i++) jvmIdx.set(parts.slice(i).join('/'), p); }
+  const jvm = (spec) => { const s = spec.split('.'); return jvmIdx.get(s.join('/')) || jvmIdx.get(s.slice(0, -1).join('/')) || null; }; // Type, or Type.member
   for (const [p, m] of metrics) {
     if (!m) continue;
     const seen = new Set();
     for (const spec of m.imports) {
       let t = null;
-      if (!spec.startsWith('.') && /^[\w.]+$/.test(spec) && spec.includes('.') && !/\.(h|js|ts)$/.test(spec)) t = pyIdx.get(spec.split('.').join('/')) || null;
+      if (!spec.startsWith('.') && /^[\w.]+$/.test(spec) && spec.includes('.') && !/\.(h|js|ts)$/.test(spec)) t = pyIdx.get(spec.split('.').join('/')) || (/\.(java|kt|kts|scala|php)$/.test(p) ? jvm(spec) : null);
       else t = resolveImport(spec, p, byPath);
       if (t && t !== p && !seen.has(t)) { seen.add(t); fanIn.set(t, (fanIn.get(t) || 0) + 1); }
     }
@@ -33,7 +37,8 @@ export function linkMetrics(metrics, paths) {
   }
   const testNames = new Set();
   for (const p of paths) if (isTestPath(p)) {
-    const b = p.split('/').pop().replace(/\.[^.]+$/, '').replace(/([._-](test|spec)s?$)|(^test_)|(_test$)/i, '').toLowerCase();
+    // foo.test.js, test_foo.py, foo_test.go, and CamelCase: FooTest.java, FooTests.cs, FooSpec.kt, FooIT.java, TestFoo.java
+    const b = p.split('/').pop().replace(/\.[^.]+$/, '').replace(/([._-](test|spec)s?$)|(^test_)|(_test$)/i, '').replace(/(?<=[a-z0-9])(Tests?|Spec|IT)$|^Test(?=[A-Z])/, '').toLowerCase();
     if (b) testNames.add(b);
   }
   const out = new Map();

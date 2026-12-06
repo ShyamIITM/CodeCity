@@ -9,8 +9,9 @@ const CALL_RULES = new Set(['eval', 'js-xss-innerhtml', 'command-injection', 'js
 // usually a query builder or a fixed command: still listed, but as "needs review".
 const TAINT_LANGS = new Set(['javascript', 'typescript', 'tsx', 'python', 'php', 'java', 'go']);
 const TRACEABLE = new Set(['sql-injection', 'command-injection', 'eval']);
-// In test code only leaked secrets keep their severity: a test that calls eval or disables TLS is not shipped.
-const KEEP_IN_TESTS = /^(secret-|key-file|env-committed)/;
+// In test code only real-format API tokens and committed .env files keep their severity: a test that calls eval,
+// disables TLS, or connects to mysql://foo:bar@localhost with a throwaway key is not shipped.
+const KEEP_IN_TESTS = /^(secret-(aws-key|github-token|google-key|stripe-key|slack-token)|env-committed)$/;
 const note = (x, s) => { x.detail = x.detail ? `${x.detail} · ${s}` : s; };
 /** True when the rule no longer matches the line once its string literals are blanked out. */
 export function onlyInStrings(rule, lineText, ranges) {
@@ -20,7 +21,9 @@ export function onlyInStrings(rule, lineText, ranges) {
 }
 
 export const MANIFEST = /(^|\/)(package(-lock)?\.json|requirements[^/]*\.txt|go\.mod|pubspec\.lock|Gemfile\.lock|composer\.lock|Cargo\.lock|pom\.xml)$/;
-const KEY_FILE = /(^|\/)(id_rsa|id_dsa|id_ecdsa|id_ed25519)$|\.(pem|key|p12|pfx|keystore|jks)$/i;
+// .pem holds certificates (public) as often as keys: only names that say key/private count; key *content* is the
+// secret-private-key rule's job
+const KEY_FILE = /(^|\/)(id_rsa|id_dsa|id_ecdsa|id_ed25519)$|\.(key|p12|pfx|keystore|jks)$|(^|\/)[^/]*(key|priv)[^/]*\.pem$/i;
 
 /** Findings that depend only on which paths exist (key files, committed node_modules, missing .gitignore…). */
 export function pathFindings(paths) {

@@ -17,7 +17,7 @@ It runs entirely in your browser (no server, no install) or on your machine from
 | | What you get | Who it helps |
 |---|---|---|
 | **What to fix first** | One ranked list from everything CodeCity checked: security flows, risky files without tests, import cycles, code only one person knows, very complex functions. Each item has the reason, the action, an effort estimate and a link to the evidence. Copy it as a GitHub checklist. | leads, maintainers |
-| **Proven issues with fixes** | 56 rules (secrets, injection, unsafe settings, swallowed errors, broken config…), each tied to an exact line and a public weakness (CWE). Where a safe mechanical fix exists, CodeCity writes it: placeholders for SQL, argument lists for shell commands, `textContent` for HTML, environment variables for secrets, the exact version bump for a vulnerable dependency. | every developer |
+| **Proven issues with fixes** | 58 rules (secrets, injection, unsafe settings, swallowed errors, broken config…), each tied to an exact line and a public weakness (CWE). Where a safe mechanical fix exists, CodeCity writes it: placeholders for SQL, argument lists for shell commands, `textContent` for HTML, environment variables for secrets, the exact version bump for a vulnerable dependency. | every developer |
 | **Traced data flows** | For JS/TS, Python, PHP, Java and Go, CodeCity follows untrusted input (a request, the URL) step by step to the call that misuses it, and shows every line of the path. This cuts most false alarms of plain pattern matching. | security reviewers |
 | **Bug-risk prediction** | Which files are most likely to need a bug fix soon, from a model trained on 81 public projects. Each score is explained (“changed 34 times by one person, 17 past fixes”) with links to the commits. | reviewers, leads |
 | **Proof** | Rewind to any past date: the model sees only the history before it, then you check its top 10 against what really broke afterwards. | anyone who doubts the model |
@@ -32,7 +32,7 @@ It runs entirely in your browser (no server, no install) or on your machine from
 ## Quick start
 
 **In the browser:** open the app (GitHub Pages) or `index.html`, paste a GitHub link and press *Build city*.
-The offline demo opens by default. For private repositories or deeper history, add a read-only GitHub token
+The start screen offers real projects to try (Express, Flask, Gin, OWASP NodeGoat). For private repositories or deeper history, add a read-only GitHub token
 (*Add token*, top right); it goes only to api.github.com, straight from your browser.
 
 **Locally:** no dependencies to install; you need Node 18+ and Python 3 (for the static server).
@@ -96,18 +96,18 @@ The model is a logistic regression over signals from history (changes, authors, 
 index.html, style.css      the web app (static, served as-is)
 how.html                   how it works, rule catalogue, model card
 src/core/                  analysis: pure JavaScript, runs in the browser and in Node
-  scan.js                    56 rules, dependency check (OSV.dev)
+  scan.js                    58 rules, dependency check (OSV.dev)
   ast.js, taint.js           Tree-sitter structure and taint tracking
   arch.js, szz.js            architecture map, bug origins
   risk.js, codestats.js      bug-risk model and code signals
   fixes.js, plan.js          suggested fixes, action plan
   sarif.js, pipeline.js      SARIF export, merging and ignore rules shared by app and CLI
-src/data/                  GitHub API access, offline demo
+src/data/                  GitHub API access
 src/ui/                    views (overview, issues, risk, review, team), 3D city, code viewer
 src/workers/               scan and parser Web Workers
 cli/codecity.mjs           the command line
 train/                     model training (GitHub Action)
-test/                      394 checks: node test/run.mjs
+test/                      417 checks: node test/run.mjs
 vendor/                    three.js, Tree-sitter runtime and grammars (MIT)
 examples/codecity-ci.yml   GitHub workflow for your repository
 ```
@@ -118,18 +118,19 @@ examples/codecity-ci.yml   GitHub workflow for your repository
 npm test
 ```
 
-394 checks across 10 suites:
+417 checks across 11 suites:
 - the rules: every rule on vulnerable and safe code;
 - taint tracking on real parses, including false alarms found on real projects;
 - suggested fixes: the exact fixed code;
 - the action plan;
 - SARIF;
 - the command line: every output format and exit code;
-- architecture, bug origins, the risk model and PR risk.
+- architecture, bug origins, the risk model and PR risk;
+- false alarms found on real projects (Express, Django, Laravel, DVWA, NodeGoat…) that must stay silent, next to the dangerous version that must still be reported.
 
 The GitHub Action runs them before every retraining.
 
-CodeCity also checks itself. `npm run scan -- .` finds no import cycles in its own code, and its own `.codecityignore` explains why the test fixtures and the deliberately vulnerable demo are skipped.
+CodeCity also checks itself. `npm run scan -- .` finds no import cycles in its own code, and its own `.codecityignore` explains why the test fixtures are skipped.
 
 ## Limits
 

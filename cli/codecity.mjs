@@ -212,7 +212,7 @@ export function textReport(R, { top = 10 } = {}) {
   L.push('', C.b(`What to fix first (top ${Math.min(top, R.plan.length)} of ${R.plan.length})`));
   if (!R.plan.length) L.push(C.g('  Nothing to do. No issues found.'));
   R.plan.slice(0, top).forEach((p, i) => {
-    L.push(`${String(i + 1).padStart(3)}. ${sevC(p.sev)} ${C.b(p.title)}  ${C.d(`[${p.kind}, effort ${p.effort}]`)}`);
+    L.push(`${String(i + 1).padStart(3)}. ${sevC(p.sev)} ${C.b(p.title)}  ${C.d(`[${p.kind}${p.review ? ', needs review' : ''}, effort ${p.effort}]`)}`);
     L.push(`       ${p.file}${p.line ? ':' + p.line : ''}`);
     L.push(`       ${p.why}`);
     L.push(`       → ${p.action}`);

@@ -47,7 +47,7 @@ export function showPlan() {
       const x = p.evidence.finding, cyc = p.evidence.cycle;
       const where = x ? `<span class="f" data-open="${esc(p.file)}" data-line="${p.line || 0}">${esc(p.file)}${p.line ? ':' + p.line : ''}</span>`
         : cyc ? `<button class="btn sm" data-cycle-plan="${i}">Show on the city</button>` : `<span class="f" data-p="${esc(p.file)}">${esc(p.file)}${p.line ? ':' + p.line : ''}</span>`;
-      return `<li class="sev-${p.sev}"><div class="ph"><span class="pill sev-${p.sev}">${SEV_LABEL[p.sev]}</span><span class="kind">${KIND[p.kind]}</span><span class="eff" title="Effort · ${EFFORT[p.effort]}">${p.effort}</span></div>
+      return `<li class="sev-${p.sev}"><div class="ph"><span class="pill sev-${p.sev}">${SEV_LABEL[p.sev]}</span><span class="kind">${KIND[p.kind]}</span>${p.review ? '<span class="conf check" title="A pattern match that tracing could not confirm: read the line before acting.">Needs review</span>' : ''}<span class="eff" title="Effort · ${EFFORT[p.effort]}">${p.effort}</span></div>
         <b class="pt">${esc(p.title)}</b><p class="why">${esc(p.why)}</p><p class="act">${icon('back', 'flip')}${esc(p.action)}</p>
         <div class="where">${where}</div>${x && p.evidence.fix ? `<details class="pfix"><summary>Show the fix</summary>${fixHtml(x)}</details>` : ''}</li>`;
     }).join('')}</ol>

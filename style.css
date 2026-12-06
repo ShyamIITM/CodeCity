@@ -259,16 +259,16 @@ code.snip { display: block; margin-top: 4px; padding: 5px 8px; background: var(-
 #tab-issues .filters select{flex:0 0 auto;max-width:46%}
 
 /* proof */
-.proof-score { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+.proof-score { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 10px 0; }
 .proof-score div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
-.proof-score b { display: block; font-size: 19px; line-height: 1.15; white-space: nowrap; }
+.proof-score b { display: block; font-size: 19px; line-height: 1.15; }
 .proof-score small { display: block; margin-top: 4px; line-height: 1.35; }
 .proof-score small { color: var(--muted); font-size: 11.5px; }
 .proof-score .win b { color: var(--green); }
 .proof-cut { display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
 .proof-cut input { flex: 1; }
 .proof-list { list-style: none; padding: 0; margin: 6px 0; font-size: 12.5px; }
-.proof-list li { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 6px; padding: 7px 0; border-bottom: 1px solid #1b222b; align-items: start; }
+.proof-list li { display: grid; grid-template-columns: minmax(22px, max-content) minmax(0, 1fr) auto; gap: 6px; padding: 7px 0; border-bottom: 1px solid #1b222b; align-items: start; }
 .proof-list .rk { color: var(--dim); text-align: right; }
 .proof-list .ok { color: var(--green); font-weight: 700; } .proof-list .no { color: var(--dim); }
 .proof-list small { display: block; color: var(--dim); margin-top: 2px; }

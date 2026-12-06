@@ -97,7 +97,8 @@ export async function startScan() {
   if (run !== ctx.scanRun) return;
   sc.done = true;
   applyFindings(); emit('scan:done');
-  status(`Scan complete: ${countBy(visibleFindings()).total} proven issue${countBy(visibleFindings()).total === 1 ? '' : 's'} in ${sc.scanned} files`, false, true);
+  const c = countBy(visibleFindings()), real = c.high + c.medium + c.low;
+  status(`Scan complete: ${real} proven issue${real === 1 ? '' : 's'}${c.info ? ` (+${c.info} informational)` : ''} in ${sc.scanned} files`, false, true);
 }
 /** Name-based call graph across every parsed file: name -> {calls, files}. */
 export function buildCallIndex(sc) {

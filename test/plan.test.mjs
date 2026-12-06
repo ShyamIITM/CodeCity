@@ -47,6 +47,26 @@ ok(t[0].file === 'a.js' && t[1].file === 'b.js', 'ties broken by path');
   const p = actionPlan({ files: [{ path: 'lib/x.js', risk: 0.9, tested: true }, { path: 'test/x.test.js', risk: 0.9 }, { path: 'lib/y.js', risk: 0.9 }] });
   ok(p.length === 1 && p[0].file === 'lib/y.js', 'no "add tests" for reached files or for tests themselves', p.map((x) => x.id));
 }
+// found on real projects: a traced injection outranks a huge import cycle (django) and untraced SQL text in a
+// query builder (laravel); throwaway test keys rank below real code findings (gin)
+{
+  const big = Array.from({ length: 134 }, (_, i) => `django/db/m${i}.py`);
+  const p = actionPlan({
+    findings: [
+      { rule: 'taint-sql', sev: 'high', conf: 'likely', file: 'app/routes/login.js', line: 3, flow: [{ line: 1 }, { line: 3 }] },
+      { rule: 'sql-injection', sev: 'high', conf: 'check', file: 'src/Grammar.php', line: 9 },
+      { rule: 'empty-catch', sev: 'medium', conf: 'certain', file: 'lib/http.js', line: 5 },
+      { rule: 'secret-private-key', sev: 'high', conf: 'certain', file: 'testdata/certificate/key.pem', line: 1 },
+    ],
+    arch: { cycles: [{ files: big, loop: big.slice(0, 3) }] },
+  });
+  const at = (id) => p.findIndex((x) => x.id.includes(id));
+  ok(at('taint-sql') === 0, 'traced injection first', p.map((x) => x.id));
+  ok(at('taint-sql') < at('c:'), 'traced injection above a 134-file cycle', p.map((x) => x.id));
+  ok(p.find((x) => x.id.startsWith('c:'))?.sev === 'medium', 'import cycles are medium severity');
+  ok(at('empty-catch') < at('sql-injection'), 'certain medium finding above an untraced SQL pattern', p.map((x) => x.id));
+  ok(at('empty-catch') < at('secret-private-key'), 'test key below a real code finding', p.map((x) => x.id));
+}
 const md = planChecklist(plan.slice(0, 2), 'acme/shop');
 ok(md.startsWith('## CodeCity action plan for acme/shop') && (md.match(/- \[ \]/g) || []).length === 2 && md.includes('`src/db/client.ts:10`'), 'checklist markdown', md);
 

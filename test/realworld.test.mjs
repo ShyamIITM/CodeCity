@@ -40,6 +40,14 @@ const FILES = {
   // OWASP/NodeGoat server.js and app/routes/profile.js
   'nodegoat/server.js': `swig.setDefaults({\n    // Autoescape disabled\n    autoescape: false\n});\n`,
   'nodegoat/profile.js': `// const regexPattern = /([0-9]+)\\#/;\nconst regexPattern = /([0-9]+)+\\#/;\nconst safe = /([0-9]+)\\#/;\n`,
+  // gin-gonic/gin testdata: a certificate is public; only key files are secrets
+  'testdata/certificate/cert.pem': `-----BEGIN CERTIFICATE-----\nMIIC\n-----END CERTIFICATE-----\n`,
+  'testdata/certificate/key.pem': `-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----\n`,
+  // laravel tests: fake connection strings; a real-format token in a test still counts
+  'tests/Support/ConfigurationUrlParserTest.php': `<?php\n$url = 'mysql://foo:bar@localhost/baz';\n$k = 'ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789';\n`,
+  // google/gson: JsonReaderTest.java tests JsonReader.java
+  'gson/src/main/java/com/google/gson/stream/JsonReader.java': `package com.google.gson.stream;\npublic class JsonReader {}\n`,
+  'gson/src/test/java/com/google/gson/stream/JsonReaderTest.java': `package com.google.gson.stream;\nimport com.google.gson.stream.JsonReader;\nclass JsonReaderTest {}\n`,
   // a library's package.json without a lockfile is normal
   'package.json': `{ "name": "lib", "version": "1.0.0", "main": "lib/redirect.js" }\n`,
 };
@@ -59,6 +67,8 @@ const EXPECT = [
   ['dvwa/csrf.php', 'secret-hardcoded-password', false, "password = '$pass_new' is a variable, not a password"],
   ['nodegoat/server.js', 'template-autoescape-off', true, 'swig autoescape: false is reported'],
   ['nodegoat/profile.js', 'redos-nested-quantifier', true, 'nested quantifier ([0-9]+)+ is reported'],
+  ['testdata/certificate/cert.pem', 'key-file-committed', false, 'a certificate .pem is not a key file'],
+  ['testdata/certificate/key.pem', 'key-file-committed', true, 'key.pem is still a key file'],
 ];
 
 const dir = mkdtempSync(join(tmpdir(), 'codecity-real-'));
@@ -75,6 +85,11 @@ try {
   ok(tls && tls.sev === 'info' && /test code/.test(tls.detail), 'findings in test code become informational', JSON.stringify(tls));
   ok(at('dvwa/redirect.php', 'taint-redirect').length === 1, 'a Location header to an own-site path is not a redirect finding', JSON.stringify(at('dvwa/redirect.php', 'taint-redirect').map((x) => x.line)));
   ok(at('nodegoat/profile.js', 'redos-nested-quantifier').map((x) => x.line).join() === '2', 'only the live nested-quantifier line, not the comment or the fixed regex', JSON.stringify(at('nodegoat/profile.js', 'redos-nested-quantifier')));
+  const db = at('tests/Support/ConfigurationUrlParserTest.php', 'secret-db-url')[0], tok = at('tests/Support/ConfigurationUrlParserTest.php', 'secret-github-token')[0];
+  ok(db && db.sev === 'info', 'fake DB URL in a test is informational', JSON.stringify(db));
+  ok(tok && tok.sev === 'high', 'a real-format token in a test keeps its severity', JSON.stringify(tok));
+  const jr = rep.plan.find((p) => p.file === 'gson/src/main/java/com/google/gson/stream/JsonReader.java' && /Add tests/.test(p.title));
+  ok(!jr, 'no "add tests" for a Java class with a CamelCase test (JsonReaderTest)', JSON.stringify(jr));
   const lock = rep.findings.find((x) => x.rule === 'no-lockfile');
   ok(!lock || lock.sev === 'info', 'missing lockfile is informational, not a bug', lock?.sev);
 } finally { rmSync(dir, { recursive: true, force: true }); }

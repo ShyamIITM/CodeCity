@@ -200,6 +200,10 @@ export function analyseSource(path, text) {
   for (const m of text.matchAll(/(?:import\s[^'"]*?from\s*|import\s*\(?\s*|require\(\s*|export\s[^'"]*?from\s*)['"]([^'"]+)['"]/g)) imports.push(m[1]);
   for (const m of text.matchAll(/^\s*from\s+([.\w]+)\s+import|^\s*import\s+([\w.]+)/gm)) if (/^(py)$/.test(ext)) imports.push(m[1] || m[2]);
   for (const m of text.matchAll(/#include\s+"([^"]+)"/g)) imports.push(m[1]);
+  // Java / Kotlin / Scala: import [static] com.acme.pkg.Type[.member]
+  if (/^(java|kt|kts|scala)$/.test(ext)) for (const m of text.matchAll(/^\s*import\s+(?:static\s+)?([\w.]+)/gm)) imports.push(m[1]);
+  // PHP: use Vendor\Pkg\Type; (PSR-4: the namespace mirrors the folders) -> written with dots like the JVM case
+  if (ext === 'php') for (const m of text.matchAll(/^\s*use\s+(?:function\s+|const\s+)?\\?([A-Z][\w\\]+)\s*(?:as\s+\w+\s*)?;/gm)) imports.push(m[1].split('\\').join('.'));
   return {
     lines: lines.length, blank, comment, codeLines: lines.length - blank - comment, funcs, branches,
     complexity: 1 + branches, perFunc: (1 + branches) / funcs, todos, longest, imports: [...new Set(imports)],
