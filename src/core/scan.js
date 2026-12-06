@@ -476,7 +476,7 @@ export async function checkVulnerabilities(deps, fetchImpl = fetch) {
   }
   const details = new Map();
   await Promise.all([...new Set(out.map((o) => o.id))].slice(0, 150).map(async (id) => {
-    try { const r = await fetchImpl(`https://api.osv.dev/v1/vulns/${encodeURIComponent(id)}`); if (r.ok) details.set(id, await r.json()); } catch {}
+    try { const r = await fetchImpl(`https://api.osv.dev/v1/vulns/${encodeURIComponent(id)}`); if (r.ok) details.set(id, await r.json()); } catch { /* details are optional: the advisory ID is still reported */ }
   }));
   return out.map(({ dep, id }) => {
     const d = details.get(id) || {};

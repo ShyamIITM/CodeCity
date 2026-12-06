@@ -2,7 +2,7 @@
 import { architecture } from '../core/arch.js';
 import { isCode, linkMetrics } from '../core/codestats.js';
 import { predictRisk } from '../core/risk.js';
-import { SEV, TAINT_SUPERSEDES, astFindings, checkVulnerabilities, codePatternRule, confidenceOf, isTestPath, parseManifests, scanPriority, scanRepo, taintFindings } from '../core/scan.js';
+import { SEV, checkVulnerabilities, isTestPath, parseManifests, scanPriority } from '../core/scan.js';
 import { demoText } from '../data/demo.js';
 import { pool } from '../data/github.js';
 import { getToken } from '../data/token.js';
@@ -13,6 +13,7 @@ import { refreshInspectorIssues, select } from './inspector.js';
 import { showIssues } from './issues.js';
 import { showArch, showDeep, showModel } from './overview.js';
 import { ctx, VERSION } from './state.js';
+import { MANIFEST, mergeFile, pathFindings } from '../core/pipeline.js';
 
 export let PRETRAINED = null;
 export const pretrainedReady = fetch('model.json').then((r) => (r.ok ? r.json() : null)).then((j) => (PRETRAINED = j && Array.isArray(j.w) ? j : null)).catch(() => null);
@@ -64,12 +65,7 @@ export async function startScan() {
   const limit = data.private && !getToken() ? 0 : 2500;
   const todo = cands.slice(0, limit);
   const sc = ctx.state.scan = { run, total: todo.length, done: false, scanned: 0, failed: 0, skipped: cands.length - todo.length, findings: [], metrics: new Map(), ast: new Map(), commentDropped: 0, traced: 0, deps: { status: 'pending' } };
-  // path-only checks (keys, node_modules) for every file, plus repo-level checks
-  for (const f of data.allPaths || data.files.map((x) => x.path)) {
-    if (/(^|\/)(id_rsa|id_dsa|id_ecdsa|id_ed25519)$|\.(pem|key|p12|pfx|keystore|jks)$/i.test(f)) sc.findings.push({ rule: 'key-file-committed', sev: 'high', conf: 'certain', file: f, line: 0, snippet: '' });
-  }
-  if ((data.allPaths || []).some((p) => /(^|\/)node_modules\//.test(p))) sc.findings.push({ rule: 'deps-committed', sev: 'medium', conf: 'certain', file: (data.allPaths.find((p) => /node_modules\//.test(p)).match(/^(.*?node_modules)\//) || [])[1] || 'node_modules', line: 0, snippet: '' });
-  for (const f of scanRepo(data.allPaths || data.files.map((x) => x.path))) sc.findings.push({ ...f, conf: confidenceOf(f.rule) });
+  sc.findings.push(...pathFindings(data.allPaths || data.files.map((x) => x.path))); // path-only and repo-level checks
   updateScanUI();
   const manifests = [];
   let lastUi = 0;
@@ -78,25 +74,13 @@ export async function startScan() {
     try {
       const text = await fetchText(f.path, f.size);
       if (run !== ctx.scanRun) return;
-      if (/(^|\/)(package(-lock)?\.json|requirements[^/]*\.txt|go\.mod|pubspec\.lock|Gemfile\.lock|composer\.lock|Cargo\.lock|pom\.xml)$/.test(f.path)) manifests.push({ path: f.path, text });
+      if (MANIFEST.test(f.path)) manifests.push({ path: f.path, text });
       const [res, ast] = await Promise.all([scanInWorker(f.path, text), astInWorker(f.path, text)]);
       if (res.metrics) sc.metrics.set(f.path, res.metrics);
-      let found = res.findings.filter((x) => x.rule !== 'key-file-committed' && x.rule !== 'deps-committed');
-      if (ast) { // real parse: drop code-pattern matches that sit in comments; exact structure findings
-        sc.ast.set(f.path, { lang: ast.lang, functions: ast.functions, calls: ast.calls });
-        const cmt = new Set(ast.commentOnly);
-        const before = found.length;
-        found = found.filter((x) => !(cmt.has(x.line) && codePatternRule(x.rule)) && x.rule !== 'deep-nesting' && x.rule !== 'long-function');
-        sc.commentDropped += before - found.length - res.findings.filter((x) => x.rule === 'deep-nesting' || x.rule === 'long-function').length;
-        found.push(...astFindings(f.path, ast, text));
-        const tf = taintFindings(f.path, ast.taint); // traced flows replace the plain pattern match on the same line
-        if (tf.length) {
-          const drop = new Set(tf.flatMap((t) => (TAINT_SUPERSEDES[t.rule] || []).flatMap((r) => t.flow.map((st) => r + ':' + st.line))));
-          found = found.filter((x) => !drop.has(x.rule + ':' + x.line));
-          found.push(...tf); sc.traced += tf.length;
-        }
-      }
-      sc.findings.push(...found);
+      if (ast) sc.ast.set(f.path, { lang: ast.lang, functions: ast.functions, calls: ast.calls });
+      const m = mergeFile(f.path, text, res.findings, ast);
+      sc.commentDropped += m.commentDropped; sc.traced += m.traced;
+      sc.findings.push(...m.findings);
     } catch { sc.failed++; }
     sc.scanned++;
     if (performance.now() - lastUi > 400) { lastUi = performance.now(); applyFindings(); updateScanUI(); }

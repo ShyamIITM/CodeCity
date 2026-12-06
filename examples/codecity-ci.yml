@@ -1,0 +1,39 @@
+# CodeCity in CI: copy this file to .github/workflows/codecity.yml in your repository.
+# On every push and pull request it scans the code (nothing leaves the runner except dependency
+# names + versions sent to OSV.dev), uploads the results to GitHub code scanning, so traced
+# security flows and suggested fixes show up as alerts on the pull request, and fails the
+# check if a high-severity issue is found.
+name: CodeCity
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+  security-events: write   # upload SARIF to code scanning
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # full history: enables the bug-risk model and ownership checks
+      - uses: actions/checkout@v4
+        with:
+          repository: ShyamIITM/CodeCity
+          path: .codecity-tool
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Scan
+        run: node .codecity-tool/cli/codecity.mjs . --deps --sarif --out codecity.sarif
+      - name: Upload to code scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: codecity.sarif
+          category: codecity
+      - name: Fail on high-severity findings
+        run: node .codecity-tool/cli/codecity.mjs . --fail-on high --no-history --quiet > /dev/null

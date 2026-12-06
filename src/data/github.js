@@ -51,7 +51,7 @@ export async function gh(url, token) {
   try { r = await fetch('https://api.github.com' + url, { headers }); }
   catch { throw new UserError('Couldn’t reach GitHub', 'Check your internet connection. Some ad-blockers or office networks block api.github.com.'); }
   if (r.ok) return r.json();
-  let msg = ''; try { msg = (await r.json()).message || ''; } catch {}
+  let msg = ''; try { msg = (await r.json()).message || ''; } catch { /* not JSON: keep the status text */ }
   const remaining = r.headers.get('x-ratelimit-remaining'), reset = +r.headers.get('x-ratelimit-reset');
   if ((r.status === 403 || r.status === 429) && (remaining === '0' || /rate limit/i.test(msg))) {
     const at = reset ? new Date(reset * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'within the hour';
@@ -117,6 +117,6 @@ export async function loadRepo({ owner, repo, branch: wantBranch }, path, token,
   })).filter(Boolean);
   if (!commits.length) throw limited || new UserError('Couldn’t read any commits', 'Please try again in a moment.');
   const data = { name, branch, prefix, files, commits, truncated: !!tree.truncated, partial: !!limited, private: !!info.private, allPaths: tree.tree.filter((t) => t.type === 'blob').map((t) => t.path) };
-  try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), data })); } catch {}
+  try { localStorage.setItem(key, JSON.stringify({ at: Date.now(), data })); } catch { /* storage full or disabled: caching is optional */ }
   return data;
 }

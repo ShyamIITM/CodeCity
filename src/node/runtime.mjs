@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 /** Run a classic (non-module) browser script and return what it attached to `self`. */
 function loadClassic(file, name) {
   const self = {};
+  // codecity-ignore eval: runs our own bundled script file, never user input
   new Function('self', 'module', readFileSync(join(ROOT, file), 'utf8'))(self, undefined);
   return self[name];
 }
