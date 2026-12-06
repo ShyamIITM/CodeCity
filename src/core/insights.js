@@ -145,11 +145,14 @@ export function knowledgeLoss(author, a) {
 }
 
 // ------------------------------------------------------------------ change / PR impact
+const DOC = /\.(md|markdown|rst|txt|adoc)$|(^|\/)(changelog|changes|history|news|authors)(\.\w+)?$/i;
 export function changeImpact(paths, a, prAuthor) {
   const set = new Set(paths);
   const known = paths.filter((p) => a.byPath.has(p));
   const impacted = new Map(); // path -> {n, via}
   for (const c of a.coupling) {
+    // docs and changelogs change with almost everything, so they say nothing about what a change forgot
+    if (DOC.test(c.a) || DOC.test(c.b)) continue;
     for (const [x, y] of [[c.a, c.b], [c.b, c.a]]) if (set.has(x) && !set.has(y)) {
       const cur = impacted.get(y); if (!cur || cur.n < c.n) impacted.set(y, { n: c.n, via: x, deg: c.deg });
     }

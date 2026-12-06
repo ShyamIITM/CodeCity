@@ -64,10 +64,10 @@ export function runImpact(paths, pr, label, prFiles = null) {
   showTab('review');
   if (!pr) $('prInput').value = paths.join('\n');
   const li = (p, small) => `<li><span class="f" data-p="${esc(p)}">${esc(p)}</span>${small ? `<small>${small}</small>` : ''}</li>`;
-  $('prOut').innerHTML = `<div class="risk-head"><div><div class="file-head" style="margin:0"><div class="name">${esc(label)}</div>
+  $('prOut').innerHTML = `<div class="risk-head"><div><div class="file-head" style="margin:0"><div class="name prt">${esc(label)}</div>
     ${pr ? `<div class="dir">by ${esc(pr.user.login)} · ${pr.changed_files} files · +${pr.additions}/−${pr.deletions} · <a target="_blank" rel="noopener" href="${esc(pr.html_url)}">open ↗</a></div>` : `<div class="dir">${r.known.length} file(s) · max file risk ${(r.maxRisk * 100).toFixed(0)}/100</div>`}</div></div>
     <span class="pill ${R.level}" id="prLevel">${R.level} risk</span></div>
-    <h3>Why this risk level <small class="hint" id="prScore">score ${R.score}${prFiles ? ' · scanning the PR’s new code…' : ''}</small></h3>
+    <h3>Why this risk level</h3><p class="hint" id="prScore">score ${R.score}${prFiles ? ' · scanning the PR’s new code…' : ''}</p>
     <div id="prFactors">${prFactorsHtml(R, pr)}</div>
     <h3 style="margin-top:14px">Review checklist</h3><ul class="adv">
       ${r.impacted.length ? `<li class="high">${r.impacted.length} file(s) usually change together with these but are <b>not</b> in this change: check they don't need updating too.</li>` : '<li class="ok">No forgotten co-change partners detected.</li>'}

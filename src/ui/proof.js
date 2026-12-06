@@ -1,4 +1,5 @@
 // Proof tab: rewind to a past date, predict with older history only, compare with what really broke.
+import { isCode } from '../core/codestats.js';
 import { auc, isFix, predictRisk } from '../core/risk.js';
 import { getToken } from '../data/token.js';
 import { setFocus } from './city.js';
@@ -20,7 +21,8 @@ export function proofRun(cut) {
   if (!model.ok) return { before, after, error: model.reason };
   const broke = new Map();
   for (const c of after) if (isFix(c)) for (const f of c.files) { if (!broke.has(f.path)) broke.set(f.path, []); broke.get(f.path).push(c); }
-  const rows = files.map((f) => ({ path: f.path, p: model.risk.get(f.path), churn: model.stats.get(f.path).churn, fixes: broke.get(f.path) || null }));
+  // judge source code only: changelogs and docs are edited in every fix and would crowd the top 10
+  const rows = files.filter((f) => isCode(f.path)).map((f) => ({ path: f.path, p: model.risk.get(f.path), churn: model.stats.get(f.path).churn, fixes: broke.get(f.path) || null }));
   const y = rows.map((r) => (r.fixes ? 1 : 0)), pos = y.reduce((a, b) => a + b, 0), N = Math.min(10, rows.length);
   const top = [...rows].sort((a, b) => b.p - a.p).slice(0, N), topChurn = [...rows].sort((a, b) => b.churn - a.churn).slice(0, N);
   return { before, after, rows, top, N, pos, hits: top.filter((r) => r.fixes).length, churnHits: topChurn.filter((r) => r.fixes).length,

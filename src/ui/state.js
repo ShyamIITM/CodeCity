@@ -10,4 +10,4 @@ export const ctx = {
 };
 
 /** Release number: bump it when shipping so browsers fetch fresh worker scripts. */
-export const VERSION = 9;
+export const VERSION = 10;

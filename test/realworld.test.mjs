@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { changeImpact } from '../src/core/insights.js';
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), '..', 'cli', 'codecity.mjs');
 let pass = 0, fail = 0;
@@ -93,6 +94,17 @@ try {
   const lock = rep.findings.find((x) => x.rule === 'no-lockfile');
   ok(!lock || lock.sev === 'info', 'missing lockfile is informational, not a bug', lock?.sev);
 } finally { rmSync(dir, { recursive: true, force: true }); }
+
+// expressjs/express PR 6091: History.md changes in nearly every commit, so "test/res.location.js changed together
+// with History.md" said nothing about what the PR forgot. Docs are left out; real code partners stay.
+{
+  const files = ['History.md', 'lib/response.js', 'test/res.location.js', 'test/res.send.js'].map((path) => ({ path, authors: new Map() }));
+  const a = { files, byPath: new Map(files.map((f) => [f.path, f])), coupling: [
+    { a: 'History.md', b: 'test/res.location.js', n: 8, deg: 0.5 },
+    { a: 'lib/response.js', b: 'test/res.send.js', n: 7, deg: 0.6 }] };
+  const got = changeImpact(['History.md', 'lib/response.js'], a, '').impacted.map(([p, v]) => `${p}<${v.via}`);
+  ok(got.join() === 'test/res.send.js<lib/response.js', 'a changelog is not a co-change partner; code partners stay', got.join());
+}
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

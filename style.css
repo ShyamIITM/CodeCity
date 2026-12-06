@@ -112,6 +112,7 @@ td.good { color: var(--green); } td.bad { color: var(--red); }
 .file-head { margin-bottom: 12px; }
 .file-head .name { font-size: 15px; font-weight: 600; color: #fff; word-break: break-all; }
 .file-head .dir { font-size: 12px; color: var(--dim); word-break: break-all; }
+.file-head .name.prt { word-break: normal; overflow-wrap: break-word; }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 14px; }
 .actions .btn { width: 100%; font-size: 12.5px; }
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 14px; }
