@@ -3,7 +3,7 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { predictRisk, isFix, describe, auc } from './risk.js';
 import { linkMetrics } from './codestats.js';
 import { prRisk, addedLines } from './prrisk.js';
-import { astFindings, codePatternRule, scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf } from './scan.js';
+import { astFindings, taintFindings, TAINT_SUPERSEDES, codePatternRule, scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf } from './scan.js';
 import { advice, onboarding, people, knowledgeLoss, changeImpact, analyseSource, resolveImport, reportMarkdown, GLOSSARY, isTest } from './insights.js';
 
 const $ = (id) => document.getElementById(id);
@@ -611,8 +611,9 @@ const astCalls = new Map();
 function astInWorker(path, text) {
   if (!astWorker) {
     astWorker = new Worker('ast.worker.js');
-    astWorker.onmessage = (e) => { const cb = astCalls.get(e.data.id); astCalls.delete(e.data.id); cb?.(e.data.result); };
-    astWorker.onerror = () => { for (const cb of astCalls.values()) cb(null); astCalls.clear(); };
+    const reset = () => { astWorker?.terminate(); astWorker = null; for (const cb of astCalls.values()) cb(null); astCalls.clear(); };
+    astWorker.onmessage = (e) => { const cb = astCalls.get(e.data.id); astCalls.delete(e.data.id); cb?.(e.data.result); if (e.data.fatal) reset(); };
+    astWorker.onerror = reset;
   }
   const id = ++astSeq;
   return new Promise((res) => { astCalls.set(id, res); astWorker.postMessage({ id, path, text }); setTimeout(() => { if (astCalls.delete(id)) res(null); }, 15000); });
@@ -652,7 +653,7 @@ async function startScan() {
   const cands = data.files.map((f) => ({ f, p: scanPriority(f.path, f.size) })).filter((x) => x.p >= 0).sort((x, y) => y.p - x.p);
   const limit = data.private && !getToken() ? 0 : 2500;
   const todo = cands.slice(0, limit);
-  const sc = state.scan = { run, total: todo.length, done: false, scanned: 0, failed: 0, skipped: cands.length - todo.length, findings: [], metrics: new Map(), ast: new Map(), commentDropped: 0, deps: { status: 'pending' } };
+  const sc = state.scan = { run, total: todo.length, done: false, scanned: 0, failed: 0, skipped: cands.length - todo.length, findings: [], metrics: new Map(), ast: new Map(), commentDropped: 0, traced: 0, deps: { status: 'pending' } };
   // path-only checks (keys, node_modules) for every file, plus repo-level checks
   for (const f of data.allPaths || data.files.map((x) => x.path)) {
     if (/(^|\/)(id_rsa|id_dsa|id_ecdsa|id_ed25519)$|\.(pem|key|p12|pfx|keystore|jks)$/i.test(f)) sc.findings.push({ rule: 'key-file-committed', sev: 'high', conf: 'certain', file: f, line: 0, snippet: '' });
@@ -678,6 +679,12 @@ async function startScan() {
         found = found.filter((x) => !(cmt.has(x.line) && codePatternRule(x.rule)) && x.rule !== 'deep-nesting' && x.rule !== 'long-function');
         sc.commentDropped += before - found.length - res.findings.filter((x) => x.rule === 'deep-nesting' || x.rule === 'long-function').length;
         found.push(...astFindings(f.path, ast, text));
+        const tf = taintFindings(f.path, ast.taint); // traced flows replace the plain pattern match on the same line
+        if (tf.length) {
+          const drop = new Set(tf.flatMap((t) => (TAINT_SUPERSEDES[t.rule] || []).flatMap((r) => t.flow.map((st) => r + ':' + st.line))));
+          found = found.filter((x) => !drop.has(x.rule + ':' + x.line));
+          found.push(...tf); sc.traced += tf.length;
+        }
       }
       sc.findings.push(...found);
     } catch { sc.failed++; }
@@ -792,7 +799,7 @@ function showIssues() {
     <div class="tiles four">
       ${['high', 'medium', 'low', 'info'].map((k) => `<button class="tile sevtile ${k} ${issueFilter.sev.has(k) ? 'on' : ''}" data-sev="${k}"><div class="v">${c[k]}</div><div class="k">${SEV_LABEL[k]}</div></button>`).join('')}
     </div>
-    ${sc.done ? `<p class="hint">Scanned ${sc.scanned} file${sc.scanned === 1 ? '' : 's'}${sc.failed ? ` (${sc.failed} could not be read)` : ''}${sc.skipped ? ` · ${sc.skipped} skipped (binary/vendored or over limit)` : ''}. Every item below shows the exact line and the public rule (CWE) it breaks.${sc.ast?.size ? ` ${sc.ast.size} files were fully parsed with Tree-sitter${sc.commentDropped ? `; ${sc.commentDropped} pattern match${sc.commentDropped === 1 ? ' was' : 'es were'} dropped because the parser confirmed ${sc.commentDropped === 1 ? 'it was' : 'they were'} inside comments` : ''}.` : ''}</p>`
+    ${sc.done ? `<p class="hint">Scanned ${sc.scanned} file${sc.scanned === 1 ? '' : 's'}${sc.failed ? ` (${sc.failed} could not be read)` : ''}${sc.skipped ? ` · ${sc.skipped} skipped (binary/vendored or over limit)` : ''}. Every item below shows the exact line and the public rule (CWE) it breaks.${sc.ast?.size ? ` ${sc.ast.size} files were fully parsed with Tree-sitter${sc.commentDropped ? `; ${sc.commentDropped} pattern match${sc.commentDropped === 1 ? ' was' : 'es were'} dropped because the parser confirmed ${sc.commentDropped === 1 ? 'it was' : 'they were'} inside comments` : ''}.${sc.traced ? ` ${sc.traced} issue${sc.traced === 1 ? ' was' : 's were'} confirmed by tracing user input step by step to a dangerous call (taint tracking).` : ''}` : ''}</p>`
       : sc.total ? `<div class="prog"><i style="width:${pct}%"></i></div><p class="hint">Scanning ${sc.scanned} / ${sc.total} files…</p>` : `<p class="hint">${state.data.private && !getToken() ? 'Add a token to scan this private repo.' : 'Nothing to scan.'}</p>`}
     <p class="hint">${depLine}</p>
     <div class="filters">
@@ -809,8 +816,8 @@ function showIssues() {
       <p class="why"><b>How to fix:</b> ${esc(r.fix)}${r.cwe ? ` <a target="_blank" rel="noopener" href="${cweUrl(r.cwe)}">CWE-${r.cwe} ↗</a>` : ''}</p>
       <ul class="occ">${xs.slice(0, 40).map((x) => `<li>
         <div class="loc"><span class="f" data-open="${esc(x.file)}" data-line="${x.line}">${esc(x.file)}${x.line ? ':' + x.line : ''}</span><button class="x" data-dismiss="${esc(fid(x))}" title="Mark as not a problem">Not a problem</button></div>
-        ${x.snippet ? `<code class="snip">${esc(x.snippet)}</code>` : ''}
-        ${x.detail ? `<small>${x.advisory ? `<a target="_blank" rel="noopener" href="https://osv.dev/vulnerability/${esc(x.advisory)}">${esc(x.detail)} ↗</a>` : esc(x.detail)}</small>` : ''}</li>`).join('')}
+        ${x.flow ? flowHtml(x) : x.snippet ? `<code class="snip">${esc(x.snippet)}</code>` : ''}
+        ${x.detail && !x.flow ? `<small>${x.advisory ? `<a target="_blank" rel="noopener" href="https://osv.dev/vulnerability/${esc(x.advisory)}">${esc(x.detail)} ↗</a>` : esc(x.detail)}</small>` : ''}</li>`).join('')}
         ${xs.length > 40 ? `<li class="muted">…and ${xs.length - 40} more (filter by file to narrow down)</li>` : ''}</ul>
     </section>`;
   }).join('') : `<section><div class="empty"><b>✓</b>${sc.done ? 'No issues match these filters.' : 'Nothing found yet…'}</div></section>`}
@@ -828,7 +835,7 @@ function showIssues() {
   $('issuesCopy').onclick = () => {
     const md = [`## CodeCity proven issues — ${state.data.name}`, '', ...ordered.flatMap(([rid, xs]) => {
       const r = ruleInfo(rid); return [`### ${SEV_LABEL[xs[0].sev]}: ${r.title} (${xs.length})`, `${r.why} **Fix:** ${r.fix}${r.cwe ? ` ([CWE-${r.cwe}](${cweUrl(r.cwe)}))` : ''}`, '',
-        ...xs.map((x) => `- [ ] \`${x.file}${x.line ? ':' + x.line : ''}\`${x.detail ? ' — ' + x.detail : ''}`), ''];
+        ...xs.map((x) => `- [ ] \`${x.file}${x.line ? ':' + x.line : ''}\`${x.detail ? ' — ' + x.detail : ''}${x.flow ? '\n' + x.flow.map((st) => `  - line ${st.line}: ${st.note}`).join('\n') : ''}`), ''];
     })].join('\n');
     navigator.clipboard?.writeText(md); $('issuesCopy').textContent = '✓ Copied';
   };
@@ -843,6 +850,11 @@ function refreshInspectorIssues() {
   box.innerHTML = inspectorIssuesHtml(f);
   box.querySelectorAll('[data-open]').forEach((s2) => (s2.onclick = () => openCode(s2.dataset.open, +s2.dataset.line)));
 }
+/** A traced data flow: where the untrusted value enters, each place it is copied, and the dangerous call. */
+function flowHtml(x) {
+  return `<ol class="flow">${x.flow.map((s, i) => `<li class="${i === 0 ? 'src' : i === x.flow.length - 1 ? 'sink' : ''}">
+    <span class="f" data-open="${esc(x.file)}" data-line="${s.line}">line ${s.line}</span> <small>${esc(s.note)}</small><code class="snip">${esc(s.code)}</code></li>`).join('')}</ol>`;
+}
 function inspectorIssuesHtml(f) {
   if (!state.scan) return '';
   if (!f.issues) return `<h3>Proven issues</h3><p class="hint">${state.scan.done ? 'This file was not scanned (binary, vendored or too large).' : 'Scanning…'}</p>`;
@@ -850,7 +862,7 @@ function inspectorIssuesHtml(f) {
   if (!xs.length) return `<h3>Proven issues</h3><p class="hint ok">✓ No rule violations found in this file.</p>`;
   return `<h3>Proven issues (${xs.length})</h3><ul class="occ">${xs.slice(0, 12).map((x) => `<li>
     <div class="loc"><span class="pill sev-${x.sev}">${SEV_LABEL[x.sev]}</span> <span class="f" data-open="${esc(x.file)}" data-line="${x.line}">${esc(ruleInfo(x.rule)?.title || x.rule)}${x.line ? ' · line ' + x.line : ''}</span></div>
-    ${x.snippet ? `<code class="snip">${esc(x.snippet)}</code>` : ''}${x.detail ? `<small>${esc(x.detail)}</small>` : ''}</li>`).join('')}</ul>
+    ${x.flow ? flowHtml(x) : `${x.snippet ? `<code class="snip">${esc(x.snippet)}</code>` : ''}${x.detail ? `<small>${esc(x.detail)}</small>` : ''}`}</li>`).join('')}</ul>
     ${xs.length > 12 ? `<p class="hint">+${xs.length - 12} more in the Issues tab.</p>` : ''}`;
 }
 
@@ -1042,9 +1054,13 @@ async function scanPrHead(pr, prFiles) {
         : await fetch(`https://raw.githubusercontent.com/${repo}/${pr.head.sha}/${enc}`);
       if (!r.ok) return;
       const text = await r.text(), added = addedLines(f.patch);
-      const { findings } = await scanInWorker(f.filename, text);
+      const [{ findings }, ast] = await Promise.all([scanInWorker(f.filename, text), astInWorker(f.filename, text)]);
       scanned++;
-      for (const x of findings) if (added.has(x.line) && (x.sev === 'high' || x.sev === 'medium')) out.push({ ...x, title: ruleInfo(x.rule)?.title || x.rule });
+      // a traced flow counts if the PR adds ANY line on its path (the input, a copy, or the dangerous call)
+      const tf = taintFindings(f.filename, ast?.taint).filter((t) => t.flow.some((st) => added.has(st.line)));
+      const inFlow = new Set(tf.flatMap((t) => (TAINT_SUPERSEDES[t.rule] || []).flatMap((r) => t.flow.map((st) => r + ':' + st.line))));
+      for (const x of [...findings.filter((x) => !inFlow.has(x.rule + ':' + x.line) && added.has(x.line)), ...tf])
+        if (x.sev === 'high' || x.sev === 'medium') out.push({ ...x, title: ruleInfo(x.rule)?.title || x.rule });
     } catch { /* unreadable file: skip */ }
   });
   out.scanned = scanned;

@@ -318,6 +318,27 @@ export function astFindings(path, ast, text) {
   }
   return out;
 }
+// ------------------------------------------------------------------ taint tracking (taint.js, on the Tree-sitter parse)
+const TAINT = [
+  ['taint-sql', 89, 'User input reaches a SQL query', 'Input from a request is built into SQL text, so a visitor can change the query (read or delete other users\' data).', 'Use placeholders (?, $1, %s with a parameters tuple) instead of joining strings into SQL.'],
+  ['taint-command', 78, 'User input reaches a shell command', 'Input from a request is run as part of a shell command, so a visitor can run their own commands on the server.', 'Pass arguments as a list without a shell (execFile, subprocess.run([...]), exec.Command("ls", x)) and validate them.'],
+  ['taint-eval', 95, 'User input is executed as code', 'Input from a request is passed to eval or a code compiler: whoever sends it can run any code in the app.', 'Never evaluate user input. Parse it as data (JSON.parse, int(), a lookup table) instead.'],
+  ['taint-path', 22, 'User input chooses a file path', 'A request decides which file is read or written; "../" in it can reach files outside the intended folder (path traversal).', 'Resolve the path and check it stays inside the allowed folder, or map ids to files with a lookup.'],
+  ['taint-xss', 79, 'User input is written into a page as HTML', 'Input from the URL or a request ends up in HTML, so a crafted link can run scripts in the victim\'s browser (cross-site scripting).', 'Insert text with textContent / a template that escapes, or sanitise with DOMPurify / htmlspecialchars.'],
+  ['taint-ssrf', 918, 'User input decides which URL the server fetches', 'The server fetches a URL that a request controls, so it can be made to reach internal services (server-side request forgery).', 'Allow only known hosts, and block private / metadata addresses.'],
+  ['taint-redirect', 601, 'User input decides where to redirect', 'A link to your site can send visitors anywhere (open redirect), which phishing uses to look trustworthy.', 'Redirect only to relative paths or an allow-list of URLs.'],
+];
+for (const [id, cwe, title, why, fix] of TAINT) {
+  RULES.push({ id, sev: id === 'taint-path' || id === 'taint-redirect' || id === 'taint-ssrf' ? 'medium' : 'high', langs: 'code', kind: 'ast', cwe, title, why, fix, flow: true });
+  RULE_BY_ID[id] = RULES.at(-1);
+}
+/** Pattern findings that a traced flow on the same line makes redundant (the traced one carries the evidence). */
+export const TAINT_SUPERSEDES = { 'taint-sql': ['sql-injection'], 'taint-command': ['command-injection'], 'taint-eval': ['eval'], 'taint-xss': ['js-xss-innerhtml', 'php-superglobal-echo'] };
+/** Taint results from the parser worker -> findings with their source-to-sink path. */
+export function taintFindings(path, taint) {
+  return (taint || []).map((t) => ({ rule: t.rule, sev: RULE_BY_ID[t.rule].sev, conf: 'likely', file: path, line: t.line, snippet: t.snippet, flow: t.flow,
+    detail: `Traced: ${t.flow[0].note} → line ${t.line} (${t.flow.length} step${t.flow.length === 1 ? '' : 's'})` }));
+}
 /** Rules whose matches inside comments are not real problems (code patterns). Secrets, TODOs and conflict markers count anywhere. */
 const COMMENT_OK = new Set(['todo-marker']); // these are meant to be found in comments
 export const codePatternRule = (id) => { const r = RULE_BY_ID[id]; return !!r && r.kind === 'line' && r.langs !== '*' && !COMMENT_OK.has(id); };

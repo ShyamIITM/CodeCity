@@ -2,8 +2,11 @@
 // Classic worker: tree-sitter.js defines a global `TreeSitter`.
 // For each file it returns the functions (with exact line ranges, cyclomatic complexity, nesting depth,
 // parameter count), every call site by name, and the lines that hold only comments.
-/* global TreeSitter */
-importScripts('vendor/tree-sitter/tree-sitter.js');
+// It also runs taint tracking (taint.js): does untrusted input reach a dangerous call?
+/* global TreeSitter, CodeCityTaint */
+importScripts('vendor/tree-sitter/tree-sitter.js', 'taint.js');
+const TAINT_LANGS = new Set(['javascript', 'typescript', 'tsx', 'python', 'php', 'java', 'go']);
+const TEST_PATH = /(^|\/)(__tests__|tests?|spec|fixtures?|__mocks__|e2e)\/|[._-](test|spec)\.[a-z]+$|_test\.go$|Test\.(java|kt|php)$/i;
 
 const BASE = 'vendor/tree-sitter/';
 const LANG_BY_EXT = {
@@ -104,8 +107,14 @@ self.onmessage = async (e) => {
   if (!lang || text.length > 400000) { self.postMessage({ id, result: null }); return; }
   try {
     const p = await parserFor(lang), tree = p.parse(text);
-    const result = { lang, ...analyse(tree) };
+    const result = { lang, ...analyse(tree), taint: [] };
+    if (TAINT_LANGS.has(lang) && !TEST_PATH.test(path)) {
+      try { result.taint = CodeCityTaint.analyse(tree, text); } catch (err) { result.taintError = String(err?.message || err); }
+    }
     tree.delete(); p.delete();
     self.postMessage({ id, result });
-  } catch (err) { self.postMessage({ id, result: null, error: String(err?.message || err) }); }
+  } catch (err) {
+    // a grammar's scanner can crash inside WebAssembly; its memory may then be unusable, so ask for a fresh worker
+    self.postMessage({ id, result: null, error: String(err?.message || err), fatal: true });
+  }
 };
