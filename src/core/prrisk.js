@@ -2,6 +2,7 @@
 // The factors are the ones research on "just-in-time" defect prediction keeps finding:
 // change size, how spread out it is, the author's experience with the files, how bug-prone
 // the touched files have been, and forgotten co-changes. Plus proven issues on the lines the PR adds.
+import { isCode } from './codestats.js';
 import { isFix } from './risk.js';
 import { isTestPath } from './scan.js';
 
@@ -59,9 +60,10 @@ export function prRisk({ paths, a, commits, pr, impact, introduced = [], contrib
   else if (dirs.length >= 5) add(1, 'low', 'spread', `Touches ${dirs.length} folders`, [{ text: dirs.slice(0, 6).join(', ') }]);
 
   // 4. bug-prone files
-  const ranked = [...a.files].filter((f) => f.risk != null).sort((x, y) => y.risk - x.risk);
+  // only source code: a changelog or package.json is touched by most fixes, but isn't where bugs live
+  const ranked = [...a.files].filter((f) => f.risk != null && isCode(f.path)).sort((x, y) => y.risk - x.risk);
   const cut = ranked[Math.max(0, Math.floor(ranked.length * 0.1) - 1)]?.risk ?? 1;
-  const risky = known.map((p) => a.byPath.get(p)).filter((f) => f.risk != null && f.risk >= cut).sort((x, y) => y.risk - x.risk);
+  const risky = known.map((p) => a.byPath.get(p)).filter((f) => f.risk != null && isCode(f.path) && f.risk >= cut).sort((x, y) => y.risk - x.risk);
   if (risky.length) add(Math.min(3, risky.length), risky.length > 1 ? 'high' : 'med', 'risky',
     `Edits ${risky.length} of the repo's most bug-prone files (top 10%)`,
     risky.slice(0, 5).map((f) => ({ text: `${f.path} — risk ${Math.round(f.risk * 100)}/100${contrib(f.path) ? ` (${contrib(f.path)})` : ''}`, file: f.path })));

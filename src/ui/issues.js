@@ -23,8 +23,7 @@ export function showIssues() {
   const pct = sc.total ? Math.round((sc.scanned / sc.total) * 100) : 100;
   const depLine = { pending: 'Dependency check waits for the scan…', checking: `Checking ${sc.deps.count} dependencies against OSV.dev…`, none: 'No dependency lockfiles/manifests found.',
     ok: `${sc.deps.count} dependencies checked against the OSV.dev vulnerability database: ${sc.deps.vulns} known vulnerabilit${sc.deps.vulns === 1 ? 'y' : 'ies'}.`,
-    error: `Dependency check unavailable (${esc(sc.deps.error || '')}). You can check manually at <a target="_blank" rel="noopener" href="https://osv.dev">osv.dev</a>.`,
-    demo: 'Dependency vulnerability lookup runs on real repositories only.' }[sc.deps.status];
+    error: `Dependency check unavailable (${esc(sc.deps.error || '')}). You can check manually at <a target="_blank" rel="noopener" href="https://osv.dev">osv.dev</a>.` }[sc.deps.status];
   const scrollTop = el.scrollTop;
   el.innerHTML = `
   <section>

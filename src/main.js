@@ -1,11 +1,10 @@
 // Entry point: wires the header, the views and the event bus, and runs an analysis.
 import { onboarding, people } from './core/insights.js';
-import { demoData } from './data/demo.js';
 import { gh, loadRepo, parseRepo } from './data/github.js';
 import { getToken, setTokenUser, updateTokenState } from './data/token.js';
 import { analyse } from './ui/analysis.js';
 import { emit, on } from './ui/bus.js';
-import { buildCity, camera, controls, fitCamera, renderer, resize, restyle, scene, setupTimeline } from './ui/city.js';
+import { buildCity, camera, controls, fitCamera, renderer, resize, restyle, scene, setupTimeline, takeDirty } from './ui/city.js';
 import { $, esc, showLoader, showTab, status } from './ui/dom.js';
 import './ui/export.js';
 import { hydrateIcons } from './ui/icons.js';
@@ -48,21 +47,18 @@ function showError(e) {
 }
 
 export let busy = false;
-export async function run(repoStr, path, demo) {
+export async function run(repoStr, path) {
   if (busy) return;
   busy = true; $('build').disabled = true; $('errorCard').hidden = true;
   try {
     const token = getToken();
-    let data;
-    if (demo) data = demoData();
-    else {
-      const ref = parseRepo(repoStr);
-      if (ref.path && !path) { path = ref.path; $('path').value = path; }
-      $('repo').value = `github.com/${ref.owner}/${ref.repo}`;
-      showLoader(`Connecting to ${ref.owner}/${ref.repo}…`, 0.01);
-      data = await loadRepo(ref, path, token, showLoader);
-    }
+    const ref = parseRepo(repoStr);
+    if (ref.path && !path) { path = ref.path; $('path').value = path; }
+    $('repo').value = `github.com/${ref.owner}/${ref.repo}`;
+    showLoader(`Connecting to ${ref.owner}/${ref.repo}…`, 0.01);
+    const data = await loadRepo(ref, path, token, showLoader);
     showLoader('Building the city…', 1);
+    if (document.body.classList.contains('empty')) { document.body.classList.remove('empty'); resize(); }
     await pretrainedReady;
     await new Promise((r) => setTimeout(r, 30));
     ctx.state = { data, analysis: analyse(data) }; ctx.selected = -1;
@@ -70,17 +66,16 @@ export async function run(repoStr, path, demo) {
     ctx.state.scan = null; ctx.scanRun++;
     setupTimeline(); buildCity(); showStats(); showArch(); emit('select', -1); showExtras(); showTab('overview');
     startScan(); showPlan(); showDeep();
-    $('loader').hidden = true;
+    $('loader').hidden = true; $('welcome').hidden = true;
     status(`${data.name}: ${ctx.state.analysis.files.length} files, ${data.commits.length} commits${data.partial ? ' (stopped early — GitHub limit reached; add a token for more)' : ''}`, !!data.partial, !data.partial);
-    if (!demo) history.replaceState(null, '', `#${data.name}${path ? ':' + path : ''}`);
-    if (!demo && token) gh('/user', token).then((u) => setTokenUser(u.login)).catch(() => {});
+    history.replaceState(null, '', `#${data.name}${path ? ':' + path : ''}`);
+    if (token) gh('/user', token).then((u) => setTokenUser(u.login)).catch(() => {});
   } catch (e) { console.warn(e); showError(e); }
   finally { busy = false; $('build').disabled = false; }
 }
 $('form').onsubmit = (e) => { e.preventDefault(); run($('repo').value, $('path').value.trim()); };
 $('examples').onchange = (e) => {
   const v = e.target.value; e.target.value = ''; if (!v) return;
-  if (v === 'demo') { $('repo').value = ''; $('path').value = ''; return run('', '', true); }
   const [r, p] = v.split('|'); $('repo').value = r; $('path').value = p; run(r, p);
 };
 document.addEventListener('click', (e) => { if (!$('settings').contains(e.target)) $('settings').open = false; });
@@ -92,11 +87,12 @@ renderer.setAnimationLoop(() => {
     ctx.tween.t = Math.min(1, ctx.tween.t + 0.04); const e = 1 - (1 - ctx.tween.t) ** 3;
     controls.target.lerpVectors(ctx.tween.t0, ctx.tween.t1, e); camera.position.lerpVectors(ctx.tween.p0, ctx.tween.p1, e);
     if (ctx.tween.t >= 1) ctx.tween = null;
+    controls.update(); takeDirty(); renderer.render(scene, camera); return;
   }
-  controls.update(); renderer.render(scene, camera);
+  // controls.update() is true while the camera moves (dragging, zooming, damping)
+  if (controls.update() | takeDirty()) renderer.render(scene, camera);
 });
 $('errRetry').onclick = () => $('form').requestSubmit();
-$('errDemo').onclick = () => run('', '', true);
 $('errToken').onclick = (e) => { e.stopPropagation(); $('errorCard').hidden = true; $('settings').open = true; setTimeout(() => $('token').focus(), 50); };
 $('repo').addEventListener('paste', () => setTimeout(() => { if ($('repo').value.trim()) $('form').requestSubmit(); }, 0));
 (() => { const t = localStorage.getItem('cc:token') || sessionStorage.getItem('cc:token'); if (t) { $('token').value = t; $('remember').checked = !!localStorage.getItem('cc:token'); } updateTokenState(); })();
@@ -106,7 +102,8 @@ $('clearToken').onclick = () => { $('token').value = ''; sessionStorage.removeIt
 $('tokenGo').onclick = () => { getToken(); $('settings').open = false; updateTokenState(); if ($('repo').value.trim()) $('form').requestSubmit(); };
 export const h = decodeURIComponent(location.hash.slice(1));
 if (h) { const [r, p = ''] = h.split(':'); $('repo').value = r; $('path').value = p; run(r, p); }
-else run('', '', true);
+else { document.body.classList.add('empty'); $('welcome').hidden = false; }
+document.querySelectorAll('#welcome [data-repo]').forEach((b) => (b.onclick = () => { $('repo').value = b.dataset.repo; $('path').value = ''; run(b.dataset.repo, ''); }));
 
 // search
 $('search').onkeydown = (e) => {

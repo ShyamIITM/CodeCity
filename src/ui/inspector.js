@@ -33,7 +33,7 @@ export function select(i, fly) {
       <button id="bCode" class="btn">${icon('code')}View code</button>
       <button id="bBlast" class="btn" title="Which other files usually change with this one">${icon('target')}What else changes</button>
       <button id="bOwn" class="btn">${icon('user')}Who to ask</button>
-      ${ctx.state.data.name.startsWith('demo/') ? '' : `<a class="btn" href="https://github.com/${esc(ctx.state.data.name)}/blob/${esc(ctx.state.data.branch)}/${esc(f.path)}" target="_blank" rel="noopener">${icon('github')}GitHub</a>`}
+      <a class="btn" href="https://github.com/${esc(ctx.state.data.name)}/blob/${esc(ctx.state.data.branch)}/${esc(f.path)}" target="_blank" rel="noopener">${icon('github')}GitHub</a>
     </div>
     <div class="tiles">
       ${tile('Issues', f.issues ? f.issues.list.length : '…', f.issues?.high ? 'hi' : f.issues?.medium ? 'mid' : f.issues ? 'lo' : '', 'Proven issues')}

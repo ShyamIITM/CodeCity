@@ -68,14 +68,14 @@ function showCycle(c) {
 /** Summary of the three deep analyses, each with a button to its full view. */
 export function showDeep() {
   const el = $('deepSec'); if (!el || !ctx.state?.analysis) return;
-  const sc = ctx.state.scan, A = ctx.state.analysis.arch, fixes = ctx.state.data.commits.filter(isFix).length, demo = ctx.state.data.name.startsWith('demo/');
+  const sc = ctx.state.scan, A = ctx.state.analysis.arch, fixes = ctx.state.data.commits.filter(isFix).length;
   const S = ctx.szz?.repo === ctx.state.data.name ? ctx.szz.summary : null;
   const row = (ic, title, body, btn, id, term) => `<li><span class="di">${icon(ic)}</span><div><b${term ? g(term) : ''}>${title}</b><small>${body}</small></div>${btn ? `<button class="btn sm" id="${id}">${btn}</button>` : ''}</li>`;
   const scanning = !sc || !sc.done;
   el.innerHTML = `<h3>${icon('sparkle')}Deep analysis</h3><ul class="deep">
     ${row('flow', 'Traced data flows', scanning ? 'Reading the code…' : sc.traced ? `<span class="bad">${sc.traced}</span> place${sc.traced === 1 ? '' : 's'} where user input reaches a dangerous call (SQL, shell, HTML…), followed line by line` : 'No user input reaches a dangerous call', !scanning && sc.traced ? 'See them' : '', 'deepTaint', 'Traced flow')}
     ${row('arch', 'Architecture', !A ? 'Mapping imports after the scan…' : A.nodes < 4 ? 'Too few linked source files to map' : `${A.cycles.length ? `<span class="bad">${A.cycles.length}</span> import cycle${A.cycles.length === 1 ? '' : 's'}` : 'No import cycles'} · ${A.modules.length} modules · module clarity ${A.q.toFixed(2)}`, A && A.nodes >= 4 ? 'Show map' : '', 'deepArch', 'Module clarity')}
-    ${row('origin', 'Bug origins', !fixes ? 'No bug-fix commits in the analysed history' : !demo && !getToken() ? `${fixes} bug fixes found. Add a token to trace which changes introduced them` : S ? `${S.traced} of ${S.fixes} fixes traced · bugs lived ${days(S.medianDays).replace(' earlier', '')} (median)` : `${fixes} bug fixes found: trace which changes introduced them`, fixes && (demo || getToken()) ? (S ? 'View' : 'Trace') : '', 'deepSzz')}
+    ${row('origin', 'Bug origins', !fixes ? 'No bug-fix commits in the analysed history' : !getToken() ? `${fixes} bug fixes found. Add a token to trace which changes introduced them` : S ? `${S.traced} of ${S.fixes} fixes traced · bugs lived ${days(S.medianDays).replace(' earlier', '')} (median)` : `${fixes} bug fixes found: trace which changes introduced them`, fixes && getToken() ? (S ? 'View' : 'Trace') : '', 'deepSzz')}
   </ul>`;
   const go = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
   go('deepTaint', () => emit('issuesFilter', 'traced'));

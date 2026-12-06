@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CodeCity: see a codebase, fix what matters first</title>
 <meta name="description" content="Turn any GitHub repository into a 3D city, with proven issues, traced security flows, suggested fixes and a validated bug-risk model. Runs in your browser.">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
 <body>
@@ -35,11 +35,11 @@
     <a class="btn howlink" href="how.html" title="How CodeCity works and how its results are checked"><i data-icon="book"></i>How it works</a>
     <select id="examples" class="btn" aria-label="Examples">
       <option value="">Examples…</option>
-      <option value="facebook/react|packages">React (packages/)</option>
-      <option value="vuejs/core|">Vue core</option>
-      <option value="torvalds/linux|kernel">Linux kernel (kernel/)</option>
-      <option value="ShyamIITM/CodeCity|">This project</option>
-      <option value="demo">Offline demo</option>
+      <option value="expressjs/express|">Express</option>
+      <option value="pallets/flask|">Flask</option>
+      <option value="gin-gonic/gin|">Gin</option>
+      <option value="OWASP/NodeGoat|">NodeGoat</option>
+      <option value="ShyamIITM/CodeCity|">CodeCity</option>
     </select>
     <details id="settings">
       <summary class="btn" id="settingsBtn" title="GitHub token (needed for private repos)"><i data-icon="key"></i><span id="tokenLabel">Add token</span></summary>
@@ -90,6 +90,21 @@
     <div id="focusBar" class="glass" hidden><span id="focusLabel"></span><button id="clearFocus" class="btn sm">Clear</button></div>
     <div id="legend" class="glass"></div>
 
+    <div id="welcome" class="overlay" hidden>
+      <div class="card glass welcome">
+        <h1>See any GitHub repository as a city</h1>
+        <p class="muted">Paste a link in the box above, or start with a real project. CodeCity reads its code and history in your browser, then shows what to fix first and how.</p>
+        <div class="ex-grid">
+          <button type="button" class="ex" data-repo="expressjs/express"><b>Express</b><span>expressjs/express</span><small>JavaScript web framework</small></button>
+          <button type="button" class="ex" data-repo="pallets/flask"><b>Flask</b><span>pallets/flask</span><small>Python web framework</small></button>
+          <button type="button" class="ex" data-repo="gin-gonic/gin"><b>Gin</b><span>gin-gonic/gin</span><small>Go web framework</small></button>
+          <button type="button" class="ex" data-repo="OWASP/NodeGoat"><b>NodeGoat</b><span>OWASP/NodeGoat</span><small>Deliberately vulnerable Node.js app: see traced security flows</small></button>
+          <button type="button" class="ex" data-repo="ShyamIITM/CodeCity"><b>CodeCity</b><span>ShyamIITM/CodeCity</span><small>This project, checking itself</small></button>
+        </div>
+        <p class="muted small">Without a token GitHub allows about 40 commits of history; a free read-only token raises it to 300 (key button, top right). For private code you'd rather not send anywhere, run <code>npm run scan -- your/folder</code> locally.</p>
+      </div>
+    </div>
+
     <div id="loader" class="overlay" hidden>
       <div class="card glass">
         <div class="spinner"></div>
@@ -107,7 +122,6 @@
         <div class="err-actions">
           <button id="errToken" class="btn primary">Add a GitHub token</button>
           <button id="errRetry" class="btn">Try again</button>
-          <button id="errDemo" class="btn">Open the demo</button>
         </div>
       </div>
     </div>
@@ -152,7 +166,7 @@
       <section>
         <h3>Review a change before merging</h3>
         <p class="hint">Paste a pull-request number or link from this repository, or the paths of the files you plan to change (one per line).</p>
-        <textarea id="prInput" rows="4" placeholder="1234&#10;or&#10;src/api/orders.ts&#10;src/db/client.ts"></textarea>
+        <textarea id="prInput" rows="4" placeholder="1234&#10;or&#10;lib/router/index.js&#10;lib/request.js"></textarea>
         <button id="prGo" class="btn primary block">Check this change</button>
       </section>
       <section id="prOut"></section>

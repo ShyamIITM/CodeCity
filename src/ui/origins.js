@@ -1,5 +1,4 @@
 // Bug origin finder (SZZ) in the app: GitHub blame access, inspector button and the Proof-tab summary.
-import { isCode } from '../core/codestats.js';
 import { isFix } from '../core/risk.js';
 import { summarize, traceOrigin } from '../core/szz.js';
 import { gh } from '../data/github.js';
@@ -14,7 +13,6 @@ export const originCache = new Map();
 export const BLAME_Q = `query($owner:String!,$repo:String!,$ref:String!,$path:String!){repository(owner:$owner,name:$repo){object(expression:$ref){...on Commit{blame(path:$path){ranges{startingLine endingLine commit{oid committedDate messageHeadline additions deletions parents(first:2){totalCount}}}}}}}}`;
 export function szzIO() {
   const name = ctx.state.data.name, token = getToken();
-  if (name.startsWith('demo/')) return demoSZZ();
   return {
     getCommit: async (sha) => { const d = await gh(`/repos/${name}/commits/${sha}`, token);
       return { sha: d.sha, date: Date.parse(d.commit.author.date), msg: d.commit.message.split('\n')[0], parents: (d.parents || []).map((p) => p.sha), files: d.files || [] }; },
@@ -29,19 +27,6 @@ export function szzIO() {
     },
   };
 }
-/** Offline demo: synthetic diffs, blamed on the earlier demo commits that really touched the same file. */
-export function demoSZZ() {
-  const cs = sortedCommits();
-  return {
-    getCommit: async (sha) => { const i = cs.findIndex((c) => c.sha === sha), c = cs[i];
-      return { sha, date: c.date, msg: c.msg, parents: i > 0 ? [cs[i - 1].sha] : [], files: c.files.filter((f) => isCode(f.path)).slice(0, 2).map((f) => ({ filename: f.path, status: 'modified', patch: '@@ -3,3 +3,3 @@\n-  if (value > limit) return cache[key];\n-  total = total + item.size;\n+  if (value >= limit) return cache.get(key);\n+  total += item.size ?? 0;\n   return total;' })) }; },
-    blame: async (path, ref) => { const at = cs.find((c) => c.sha === ref)?.date ?? Date.now();
-      const prev = cs.filter((c) => c.date <= at && c.files.some((f) => f.path === path));
-      const a = prev.at(-1), b = prev.at(-Math.min(3, prev.length)) || a; if (!a) throw new Error('no history');
-      const size = (c) => c.files.reduce((s2, f) => s2 + (f.ch || 0), 0);
-      return [{ start: 1, end: 3, sha: b.sha, date: b.date, msg: b.msg, size: size(b) }, { start: 4, end: 99, sha: a.sha, date: a.date, msg: a.msg, size: size(a) }]; },
-  };
-}
 export function originHtml(r) {
   if (r.error) return `<p class="hint">${esc(r.error)}</p>`;
   if (!r.origins.length) return `<p class="hint">Couldn't trace: ${esc(r.reason || 'no lines to blame')}.${r.files.some((f) => f.skipped) ? ' ' + esc(r.files.filter((f) => f.skipped).map((f) => `${f.path.split('/').pop()}: ${f.skipped}`).join('; ')) : ''}</p>`;
@@ -54,7 +39,7 @@ export function originHtml(r) {
 document.addEventListener('click', async (e) => {
   const b = e.target.closest?.('[data-origin]'); if (!b) return;
   const sha = b.dataset.origin, out = document.querySelector(`[data-origin-out="${CSS.escape(sha)}"]`);
-  if (!ctx.state.data.name.startsWith('demo/') && !getToken()) { out.innerHTML = `<p class="hint">Tracing needs a GitHub token: line-by-line blame is only available in GitHub's GraphQL API, which requires sign-in. Click "Add token" (top right).</p>`; return; }
+  if (!getToken()) { out.innerHTML = `<p class="hint">Tracing needs a GitHub token: line-by-line blame is only available in GitHub's GraphQL API, which requires sign-in. Click "Add token" (top right).</p>`; return; }
   b.disabled = true; out.innerHTML = '<p class="hint">Blaming the repaired lines…</p>';
   let r; try { r = await traceOrigin(sha, szzIO()); } catch (err) { r = { error: err.message || String(err) }; }
   if (!r.error) originCache.set(sha, r);
@@ -64,11 +49,11 @@ document.addEventListener('click', async (e) => {
 const firstLine = (m, n) => { const l = String(m).split('\n')[0]; return l.length > n ? l.slice(0, n - 1) + '…' : l; };
 export function szzHtml() {
   const szz = ctx.szz;
-  const fixes = sortedCommits().filter(isFix).reverse(), N = Math.min(12, fixes.length), demo = ctx.state.data.name.startsWith('demo/');
+  const fixes = sortedCommits().filter(isFix).reverse(), N = Math.min(12, fixes.length);
   const head = `<h3>${icon('origin')}Where do bugs come from?</h3><p class="hint">For each recent bug fix, CodeCity takes the lines it changed or deleted and asks git who last wrote them, on the commit just before the fix (the SZZ algorithm, refined: blank lines, comments, braces, tests and docs are ignored). That finds the change that most likely introduced the bug.</p>`;
   if (!N) return `<section id="szzSec">${head}<p class="na-box">No bug-fix commits in the analysed history.</p></section>`;
   if (!szz || szz.repo !== ctx.state.data.name) return `<section id="szzSec">${head}
-    ${!demo && !getToken() ? '<p class="na-box">Needs a GitHub token: blame is only in GitHub\'s GraphQL API. Click "Add token".</p>' : `<button id="szzRun" class="btn block">Trace the last ${N} bug fixes</button><p class="hint">${demo ? 'Demo: the diffs are synthetic; blame uses the demo history.' : `About ${N * 4} API requests.`}</p>`}</section>`;
+    ${!getToken() ? '<p class="na-box">Needs a GitHub token: blame is only in GitHub\'s GraphQL API. Click "Add token".</p>' : `<button id="szzRun" class="btn block">Trace the last ${N} bug fixes</button><p class="hint">About ${N * 4} API requests.</p>`}</section>`;
   if (szz.running) return `<section id="szzSec">${head}<p class="hint">Tracing fix ${szz.done} of ${szz.total}…</p></section>`;
   const S = szz.summary, pct = (x) => (isNaN(x) ? '–' : Math.round(x * 100) + '%');
   if (!S.traced) return `<section id="szzSec">${head}<p class="na-box">None of the ${S.fixes} fixes could be traced (they only added code, or blame failed).</p></section>`;

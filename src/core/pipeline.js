@@ -1,6 +1,23 @@
 // Per-file and repo-level merging of everything the scanners report, shared by the web app and the CLI,
 // so both give exactly the same findings for the same code.
-import { astFindings, taintFindings, TAINT_SUPERSEDES, codePatternRule, scanRepo, confidenceOf, ruleInfo } from './scan.js';
+import { astFindings, taintFindings, TAINT_SUPERSEDES, codePatternRule, scanRepo, confidenceOf, ruleInfo, RULE_BY_ID, isTestPath } from './scan.js';
+
+// Rules that look for a call or an assignment: a match that lies wholly inside a string literal is just text
+// (e.g. a test string 'javascript:eval(...)'). SQL and secret rules are not here: their match is a string by design.
+const CALL_RULES = new Set(['eval', 'js-xss-innerhtml', 'command-injection', 'js-debugger', 'c-unsafe-function']);
+// Languages the taint tracker follows. In them, a plain SQL / shell / eval pattern that no traced input reaches is
+// usually a query builder or a fixed command: still listed, but as "needs review".
+const TAINT_LANGS = new Set(['javascript', 'typescript', 'tsx', 'python', 'php', 'java', 'go']);
+const TRACEABLE = new Set(['sql-injection', 'command-injection', 'eval']);
+// In test code only leaked secrets keep their severity: a test that calls eval or disables TLS is not shipped.
+const KEEP_IN_TESTS = /^(secret-|key-file|env-committed)/;
+const note = (x, s) => { x.detail = x.detail ? `${x.detail} · ${s}` : s; };
+/** True when the rule no longer matches the line once its string literals are blanked out. */
+export function onlyInStrings(rule, lineText, ranges) {
+  const re = RULE_BY_ID[rule]?.re; if (!re || !ranges?.length) return false;
+  let t = lineText; for (const [c0, c1] of ranges) t = t.slice(0, c0) + ' '.repeat(Math.max(0, c1 - c0)) + t.slice(c1);
+  return re.test(lineText) && !re.test(t);
+}
 
 export const MANIFEST = /(^|\/)(package(-lock)?\.json|requirements[^/]*\.txt|go\.mod|pubspec\.lock|Gemfile\.lock|composer\.lock|Cargo\.lock|pom\.xml)$/;
 const KEY_FILE = /(^|\/)(id_rsa|id_dsa|id_ecdsa|id_ed25519)$|\.(pem|key|p12|pfx|keystore|jks)$/i;
@@ -72,7 +89,9 @@ export function mergeFile(path, text, scanned, ast) {
   if (ast) {
     const cmt = new Set(ast.commentOnly), structural = (x) => x.rule === 'deep-nesting' || x.rule === 'long-function';
     const before = found.length, guesses = found.filter(structural).length;
-    found = found.filter((x) => !(cmt.has(x.line) && codePatternRule(x.rule)) && !structural(x));
+    const strs = new Map(); for (const [row, c0, c1] of ast.strings || []) { const a = strs.get(row) || []; a.push([c0, c1]); strs.set(row, a); }
+    const lines = text.split('\n');
+    found = found.filter((x) => !(cmt.has(x.line) && codePatternRule(x.rule)) && !structural(x) && !(CALL_RULES.has(x.rule) && onlyInStrings(x.rule, lines[x.line - 1] || '', strs.get(x.line))));
     commentDropped = before - found.length - guesses;
     found.push(...astFindings(path, ast, text));
     const tf = taintFindings(path, ast.taint);
@@ -81,7 +100,10 @@ export function mergeFile(path, text, scanned, ast) {
       found = found.filter((x) => !drop.has(x.rule + ':' + x.line));
       found.push(...tf); traced = tf.length;
     }
+    if (TAINT_LANGS.has(ast.lang) && !ast.taintError && !isTestPath(path))
+      for (const x of found) if (TRACEABLE.has(x.rule)) { x.conf = 'check'; note(x, 'no user input traced to it'); }
   }
   const { kept, suppressed } = suppress(text, found);
+  if (isTestPath(path)) for (const x of kept) if (x.sev !== 'info' && !KEEP_IN_TESTS.test(x.rule)) { x.sev = 'info'; x.inTest = true; note(x, 'in test code'); }
   return { findings: kept, commentDropped, traced, suppressed };
 }

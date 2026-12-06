@@ -158,7 +158,7 @@ dl.gl { margin: 0; } dl.gl dt { font-weight: 600; color: var(--text); margin-top
 .mhead a { font-size: 12.5px; margin-left: 12px; }
 #mStats { padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 6px 22px; color: var(--muted); background: var(--panel); }
 #mStats b { color: var(--text); }
-#mStats .imp { width: 100%; } #mStats .imp span { cursor: pointer; color: var(--link); margin-right: 12px; } #mStats .imp em { color: var(--dim); margin-right: 12px; font-style: normal; }
+#mStats .imp { width: 100%; line-height: 1.7; } #mStats .imp span { cursor: pointer; color: var(--link); margin-right: 12px; } #mStats .imp em { color: var(--dim); margin-right: 12px; font-style: normal; }
 .mbody { flex: 1; overflow: auto; }
 #mCode { margin: 0; padding: 8px 0; font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; counter-reset: ln; }
 #mCode .l { display: block; padding-right: 16px; white-space: pre; }
@@ -422,3 +422,19 @@ pre.diff { max-width: 100%; }
 .ol-meta { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
 .ol-meta span { font-size: 11.5px; padding: 1px 7px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); color: var(--muted); }
 .origin-list code.snip { margin-top: 8px; white-space: pre; overflow-x: auto; word-break: normal; }
+
+/* start screen (no repository loaded yet) */
+body.empty #panel, body.empty #toolbar, body.empty #timebar, body.empty #legend, body.empty #status { display: none; }
+#welcome { background: none; backdrop-filter: none; overflow-y: auto; padding: 20px 0; }
+.overlay .card.welcome { width: min(640px, 92%); text-align: left; padding: 28px; }
+.welcome h1 { margin: 0 0 8px; font-size: 22px; color: #fff; }
+.welcome .small { font-size: 12.5px; }
+.ex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin: 18px 0 4px; }
+.ex-grid .ex { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; color: var(--text); font: inherit; cursor: pointer; }
+.ex-grid .ex:hover, .ex-grid .ex:focus-visible { border-color: var(--accent); }
+.ex-grid .ex b { font-size: 14px; color: #fff; }
+.ex-grid .ex span { font-size: 11.5px; color: var(--link); }
+.ex-grid .ex small { font-size: 12px; color: var(--muted); line-height: 1.35; margin-top: 2px; }
+/* long file paths (deep Java/PHP trees) wrap inside their row instead of widening the panel */
+.f[data-p], .proof-list .f { overflow-wrap: anywhere; }
+.proof-list li > div, .lst li > div { min-width: 0; }

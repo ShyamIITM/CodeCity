@@ -3,8 +3,6 @@
 
 # Test fixtures contain vulnerable code on purpose: they check that the scanner finds it.
 test/
-# The offline demo is a deliberately vulnerable sample app.
-src/data/demo.js
 # Rule definitions mention the very patterns they look for.
 src/core/scan.js weak-hash-password
 # Third-party code, shipped as-is.

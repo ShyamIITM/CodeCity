@@ -3,7 +3,6 @@ import { architecture } from '../core/arch.js';
 import { isCode, linkMetrics } from '../core/codestats.js';
 import { predictRisk } from '../core/risk.js';
 import { SEV, checkVulnerabilities, isTestPath, parseManifests, scanPriority } from '../core/scan.js';
-import { demoText } from '../data/demo.js';
 import { pool } from '../data/github.js';
 import { getToken } from '../data/token.js';
 import { MANIFEST, mergeFile, pathFindings, parseIgnore, fileIgnored, findingIgnored } from '../core/pipeline.js';
@@ -41,17 +40,13 @@ export const textCache = new Map();
 export async function fetchText(path, size) {
   const k = ctx.state.data.name + '@' + ctx.state.data.branch + ':' + path;
   if (textCache.has(k)) return textCache.get(k);
-  let text;
-  if (ctx.state.data.name.startsWith('demo/')) text = demoText(path);
-  else {
-    const token = getToken(), enc = path.split('/').map(encodeURIComponent).join('/');
-    // Public repos: raw.githubusercontent.com does not count against the API rate limit.
-    const r = ctx.state.data.private
-      ? await fetch(`https://api.github.com/repos/${ctx.state.data.name}/contents/${enc}?ref=${encodeURIComponent(ctx.state.data.branch)}`, { headers: { Accept: 'application/vnd.github.raw', ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
-      : await fetch(`https://raw.githubusercontent.com/${ctx.state.data.name}/${encodeURIComponent(ctx.state.data.branch)}/${enc}`);
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    text = await r.text();
-  }
+  const token = getToken(), enc = path.split('/').map(encodeURIComponent).join('/');
+  // Public repos: raw.githubusercontent.com does not count against the API rate limit.
+  const r = ctx.state.data.private
+    ? await fetch(`https://api.github.com/repos/${ctx.state.data.name}/contents/${enc}?ref=${encodeURIComponent(ctx.state.data.branch)}`, { headers: { Accept: 'application/vnd.github.raw', ...(token ? { Authorization: `Bearer ${token}` } : {}) } })
+    : await fetch(`https://raw.githubusercontent.com/${ctx.state.data.name}/${encodeURIComponent(ctx.state.data.branch)}/${enc}`);
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  const text = await r.text();
   if (textCache.size > 400) textCache.delete(textCache.keys().next().value);
   textCache.set(k, text);
   return text;
@@ -95,10 +90,10 @@ export async function startScan() {
   const deps = parseManifests(manifests);
   sc.deps = { status: deps.length ? 'checking' : 'none', count: deps.length };
   updateScanUI();
-  if (deps.length && !data.name.startsWith('demo/')) {
+  if (deps.length) {
     try { const v = await checkVulnerabilities(deps); sc.findings.push(...v.map((x) => ({ ...x, conf: 'certain' }))); sc.deps = { status: 'ok', count: deps.length, vulns: v.length }; }
     catch (e) { sc.deps = { status: 'error', count: deps.length, error: e.message }; }
-  } else if (deps.length) sc.deps = { status: 'demo', count: deps.length };
+  }
   if (run !== ctx.scanRun) return;
   sc.done = true;
   applyFindings(); emit('scan:done');

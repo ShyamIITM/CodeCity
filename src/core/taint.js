@@ -148,6 +148,8 @@
         let sink = null;
         const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
         if (own(AMBIG, name)) sink = AMBIG[name](recv);
+        // PHP header("Location: " . $x) is a redirect; other headers are not
+        if (!sink && name === 'header' && !recv && /^["']\s*location\s*:/i.test(argsOf(n)[0]?.text || '')) sink = ['redirect', 0];
         if (!sink) for (const [kind, names] of Object.entries(SINK)) if (own(names, name) && !own(AMBIG, name)) { sink = [kind, names[name]]; break; }
         const args = argsOf(n);
         if (sink) {
@@ -157,7 +159,9 @@
           } else if (args[idx]) {
             const a = kind === 'redirect' && args.length > 1 && /^\d+$/.test(args[0].text) ? args[1] : args[idx]; // res.redirect(301, url)
             // a fixed own-site prefix ('/users/' + id, `https://mysite/${x}`) can't send the visitor elsewhere
-            if (kind === 'redirect' && /^['"`](\/(?!\/)|https?:\/\/[\w.-]+\/)/.test(a.text)) { /* safe */ }
+            if (kind === 'redirect' && /^['"`](\s*location\s*:\s*)?(\/(?!\/)|https?:\/\/[\w.-]+\/)/i.test(a.text)) { /* safe */ }
+            // Express res.sendFile / res.download with a { root } option refuse paths that leave root ("../" -> 403)
+            else if (kind === 'path' && /^(sendFile|download)$/.test(name) && args.slice(idx + 1).some((o) => /^\{[\s\S]*\broot\s*:/.test(o.text))) { /* safe */ }
             else if (!(kind === 'command' && /^(array|list)$/.test(a.type) && !/shell\s*=\s*True/.test(n.text))) {
               const tt = taintOf(a, env);
               if (tt && !(kind === 'eval' && /setTimeout|setInterval/.test(name) && FUNC.test(a.type))) report(kind, n, tt, `${kind === 'sql' ? 'used in SQL' : kind === 'command' ? 'run as a command' : kind === 'eval' ? 'executed as code' : kind === 'path' ? 'used as a file path' : kind === 'ssrf' ? 'used as a URL to fetch' : kind === 'redirect' ? 'used as a redirect target' : 'written into HTML'}: ${name}()`);

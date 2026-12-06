@@ -17,7 +17,6 @@ $('prGo').onclick = async () => {
   const num = raw.match(/^#?(\d+)$/) || raw.match(/\/pull\/(\d+)/);
   try {
     if (num) {
-      if (ctx.state.data.name.startsWith('demo/')) throw new Error('Pull-request lookup needs a real GitHub repository. In the demo, paste file paths instead.');
       $('prOut').innerHTML = '<em>Fetching pull request…</em>';
       const token = getToken();
       const pr = await gh(`/repos/${ctx.state.data.name}/pulls/${num[1]}`, token);

@@ -13,7 +13,7 @@ export async function openCode(path, gotoLine) {
   const f = ctx.state.analysis.byPath.get(path);
   $('modal').hidden = false; $('mTitle').textContent = path; $('mCode').innerHTML = ''; $('mStats').textContent = 'Loading…';
   const gh2 = `https://github.com/${esc(ctx.state.data.name)}`;
-  $('mLinks').innerHTML = ctx.state.data.name.startsWith('demo/') ? '' : `<a target="_blank" rel="noopener" href="${gh2}/blob/${esc(ctx.state.data.branch)}/${esc(path)}${gotoLine ? '#L' + gotoLine : ''}">${icon('github')}GitHub</a> <a target="_blank" rel="noopener" href="${gh2}/commits/${esc(ctx.state.data.branch)}/${esc(path)}">${icon('origin')}History</a>`;
+  $('mLinks').innerHTML = `<a target="_blank" rel="noopener" href="${gh2}/blob/${esc(ctx.state.data.branch)}/${esc(path)}${gotoLine ? '#L' + gotoLine : ''}">${icon('github')}GitHub</a> <a target="_blank" rel="noopener" href="${gh2}/commits/${esc(ctx.state.data.branch)}/${esc(path)}">${icon('origin')}History</a>`;
   let text;
   try {
     if (f.size > 600000) throw new Error('File too large to preview (>600 KB).');
@@ -33,8 +33,8 @@ export async function openCode(path, gotoLine) {
       : `<span${g('Cyclomatic complexity')}>~${s.funcs} functions · complexity ${s.complexity} · <b style="color:${cx}">${s.perFunc.toFixed(1)} per function</b></span>`}
     <span>comment ratio ${(s.commentRatio * 100).toFixed(0)}%</span><span>${s.todos.length} TODO/FIXME</span>
     <span>${f.issues ? `<b style="color:${ISSUE_COL[f.issues.max || 'none']}">${f.issues.list.length} proven issue${f.issues.list.length === 1 ? '' : 's'}</b>` : ''}</span>
-    ${resolved.length ? `<div class="imp">Imports: ${resolved.map(([i, p]) => p ? `<span data-p="${esc(p)}">${esc(i)}</span>` : `<em>${esc(i)}</em>`).join('')}</div>` : ''}
-    ${s.todos.length ? `<div class="imp">TODOs: ${s.todos.slice(0, 6).map((t) => `<em>L${t.line} ${t.tag}: ${esc(t.text)}</em>`).join('')}</div>` : ''}`;
+    ${resolved.length ? `<div class="imp">Imports: ${resolved.map(([i, p]) => p ? `<span data-p="${esc(p)}">${esc(i)}</span>` : `<em>${esc(i)}</em>`).join(' ')}</div>` : ''}
+    ${s.todos.length ? `<div class="imp">TODOs: ${s.todos.slice(0, 6).map((t) => `<em>L${t.line} ${t.tag}: ${esc(t.text)}</em>`).join(' ')}</div>` : ''}`;
   if (ast?.functions.length) {
     const div = document.createElement('div'); div.className = 'imp outline';
     div.innerHTML = `<b>Functions (parsed by Tree-sitter, ${ast.functions.length}) — most complex first:</b>${functionsHtml(path, ast.functions, 12)}`;

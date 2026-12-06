@@ -2,6 +2,8 @@
 // nesting depth, parameter count), call sites by name, and the lines that hold only comments.
 // Classic script (UMD): loaded by the parser worker with importScripts and by Node with require.
 (function (root) {
+  // single-line string literals: a pattern like eval( inside one is text, not a call
+  const STRING = /^(string|template_string|string_literal|interpreted_string_literal|raw_string_literal|encapsed_string|char_literal)$/;
   const LANG_BY_EXT = {
     js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript', ts: 'typescript', tsx: 'tsx',
     py: 'python', java: 'java', go: 'go', rs: 'rust', c: 'c', h: 'c', cc: 'cpp', cpp: 'cpp', cxx: 'cpp', hpp: 'cpp', hh: 'cpp',
@@ -49,11 +51,12 @@
   }
 
   function analyse(tree) {
-    const functions = [], calls = {}, codeRows = new Set(), commentRows = new Set();
+    const functions = [], calls = {}, codeRows = new Set(), commentRows = new Set(), strings = [];
     const stack = []; // open functions
     const walk = (n, nest) => {
       const t = n.type, isComment = t.includes('comment');
       if (isComment) { for (let r = n.startPosition.row; r <= n.endPosition.row; r++) commentRows.add(r + 1); return; }
+      if (STRING.test(t) && n.startPosition.row === n.endPosition.row) strings.push([n.startPosition.row + 1, n.startPosition.column, n.endPosition.column]);
       if (n.childCount === 0) for (let r = n.startPosition.row; r <= n.endPosition.row; r++) codeRows.add(r + 1);
       let fn = null;
       if (FUNC.has(t)) {
@@ -79,7 +82,7 @@
     };
     walk(tree.rootNode, 0);
     const commentOnly = [...commentRows].filter((r) => !codeRows.has(r));
-    return { functions, calls, commentOnly, errors: tree.rootNode.hasError() };
+    return { functions, calls, commentOnly, strings, errors: tree.rootNode.hasError() };
   }
 
   /** Language name for a file path, or null if no grammar is bundled. */

@@ -23,10 +23,14 @@ export const sun = new THREE.DirectionalLight(0xffffff, 1.4);
 sun.position.set(200, 400, 150);
 scene.add(sun);
 export let city = null;
+// Draw only when something changed: an idle city costs no CPU or battery, and the scan workers get the cores.
+let dirty = true;
+export const requestRender = () => { dirty = true; };
+export const takeDirty = () => { const d = dirty; dirty = false; return d; };
 export const SIZE = 400;
 export function resize() {
   const w = view.clientWidth, h = view.clientHeight; renderer.setSize(w, h);
-  persp.aspect = w / h; persp.updateProjectionMatrix();
+  persp.aspect = w / h; persp.updateProjectionMatrix(); dirty = true;
   const s = SIZE * 0.62; ortho.left = -s * w / h; ortho.right = s * w / h; ortho.top = s; ortho.bottom = -s; ortho.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
@@ -100,7 +104,7 @@ export function buildCity() {
     l.cx = l.x + l.w / 2; l.cz = l.y + l.h / 2; l.base = (depthOf.get(l.f.path) + 1) * 0.6;
   });
   city = { group, bm, mk, lots, plots, arcs: null, maxLoc, maxChurn, index: new Map(lots.map((l, i) => [l.f.path, i])) };
-  scene.add(group);
+  scene.add(group); dirty = true;
   restyle();
   fitCamera();
 }
@@ -135,7 +139,7 @@ export function restyle() {
     if (i === ctx.selected) c.set('#ffffff');
     city.bm.setColorAt(i, c);
   });
-  city.bm.instanceMatrix.needsUpdate = true; city.bm.instanceColor.needsUpdate = true;
+  city.bm.instanceMatrix.needsUpdate = true; city.bm.instanceColor.needsUpdate = true; dirty = true;
   city.mk.instanceMatrix.needsUpdate = true; if (city.mk.instanceColor) city.mk.instanceColor.needsUpdate = true;
   city.bm.computeBoundingSphere();
   legend(by);
@@ -144,6 +148,7 @@ export function restyle() {
 export const upTo = (arr, T) => { let lo = 0, hi = arr.length; while (lo < hi) { const m = (lo + hi) >> 1; arr[m] <= T ? (lo = m + 1) : (hi = m); } return lo; };
 export const timeIdx = () => Math.min(+$('time').value, (ctx.state?.analysis.timeline.length || 1) - 1);
 export function drawArcs() {
+  dirty = true;
   if (city.arcs) { city.group.remove(city.arcs); city.arcs.geometry.dispose(); city.arcs = null; }
   if (!$('coupling').checked) return;
   const pts = [], colors = [];
@@ -183,7 +188,7 @@ export function fitCamera() {
   controls.enableDamping = true;
   if (flat) { camera.position.set(0, 800, 0.01); controls.enableRotate = false; camera.zoom = 1; camera.updateProjectionMatrix(); }
   else camera.position.set(SIZE * 0.75, SIZE * 0.7, SIZE * 0.9);
-  controls.target.set(0, 0, 0); controls.update();
+  controls.target.set(0, 0, 0); controls.update(); dirty = true;
 }
 // picking
 export const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();

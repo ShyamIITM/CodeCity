@@ -1,5 +1,6 @@
 // Risk tab: the bug-risk prediction (with its model card), the files most likely to need a fix next,
 // the Proof time machine and where bugs come from.
+import { isCode } from '../core/codestats.js';
 import { GLOSSARY } from '../core/insights.js';
 import { isTestPath } from '../core/scan.js';
 import { $, esc, g, linkFiles } from './dom.js';
@@ -16,7 +17,7 @@ export function showOrigins() { const el = $('originsBox'); if (el && ctx.state)
 
 export function showHotlist() {
   const a = ctx.state.analysis, m = a.model;
-  const rows = m.ok ? [...a.files].filter((f) => f.risk != null && !isTestPath(f.path)).sort((x, y) => y.risk - x.risk).slice(0, 8)
+  const rows = m.ok ? [...a.files].filter((f) => f.risk != null && isCode(f.path) && !isTestPath(f.path)).sort((x, y) => y.risk - x.risk).slice(0, 8)
     : [...a.files].filter((f) => f.churn).sort((x, y) => y.hotspot - x.hotspot).slice(0, 8);
   $('hotlist').innerHTML = `<h3>${icon('target')}${m.ok ? 'Most likely to need a bug fix next' : 'Busiest files'}</h3>
     <p class="hint">${m.ok ? 'Be careful here: review changes twice and add tests first.' : 'Large files that change often; refactoring them pays off most.'}</p>

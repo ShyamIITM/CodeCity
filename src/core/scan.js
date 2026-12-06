@@ -25,6 +25,7 @@ export function langOf(path) {
 }
 const CODE = new Set(['js', 'py', 'java', 'go', 'rust', 'c', 'cs', 'php', 'ruby', 'dart', 'swift', 'sh']);
 const C_LIKE = new Set(['js', 'java', 'go', 'rust', 'c', 'cs', 'php', 'dart', 'swift']);
+const LOCKFILE = /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lock|composer\.lock|Cargo\.lock|poetry\.lock|Pipfile\.lock|Gemfile\.lock|go\.sum|pubspec\.lock)$/;
 export const isTestPath = (p) => /(^|\/)(tests?|__tests__|spec|specs|e2e|fixtures?|__mocks__|testdata)(\/|$)|[._-](test|spec)\.[a-z]+$|_test\.(go|py)$|(^|\/)test_[^/]+\.py$/i.test(p);
 const isDocPath = (p) => /\.(md|mdx|rst|txt|adoc)$/i.test(p) || /(^|\/)(docs?|examples?)\//i.test(p);
 const isVendored = (p) => /(^|\/)(node_modules|vendor|third_party|bower_components|dist|build|\.next|out|coverage)\//i.test(p) || /\.min\.(js|css)$/i.test(p);
@@ -86,7 +87,8 @@ export const RULES = [
     fix: 'Move the whole connection string into an environment variable (e.g. process.env.DATABASE_URL / os.environ["DATABASE_URL"]) and change the password.' },
   { id: 'secret-hardcoded-password', sev: 'medium', langs: '*', kind: 'line',
     re: /\b(password|passwd|pwd|secret|secret_?key|api_?key|apikey|access_?token|auth_?token|client_?secret|jwt_?secret|private_?key)\b["']?\s*[:=]\s*["'`]([^"'`\s]{6,})["'`]/i,
-    test: (m, line, f) => !PLACEHOLDER.test(m[2]) && !/process\.env|os\.environ|getenv|ENV\[|config\(|\$\{/.test(line) && !isTestPath(f.path) && !isDocPath(f.path),
+    test: (m, line, f) => !PLACEHOLDER.test(m[2]) && !/process\.env|os\.environ|getenv|ENV\[|config\(|\$\{/.test(line) && !isTestPath(f.path) && !isDocPath(f.path)
+      && !LOCKFILE.test(f.path) && !/^[\^~>=<]*\d+(\.\d+)+/.test(m[2]) && !/^(\$\{?\w|\{\$|#\{|%[sd(]|:\w)/.test(m[2]), // a variable, not a value
     title: 'Hard-coded password or secret', cwe: 798,
     why: 'Credentials written in source code are shared with everyone who can see the repo and cannot be rotated without a code change.',
     fix: 'Read the value from an environment variable or secret manager, and change the exposed value.' },
@@ -106,7 +108,7 @@ export const RULES = [
     title: 'Error silently swallowed (empty catch)',
     why: 'When this code fails, the error disappears: no log, no message, no retry. Bugs here are very hard to find.',
     fix: 'Log the error, rethrow it, or handle it explicitly. If ignoring it is intended, put a comment inside the braces saying why (CodeCity then treats it as deliberate).' },
-  { id: 'eval', sev: 'high', langs: ['js', 'py', 'php', 'ruby'], kind: 'line', re: /(?<![\w.])(eval|exec)\s*\(|new\s+Function\s*\(/, cwe: 95,
+  { id: 'eval', sev: 'high', langs: ['js', 'py', 'php', 'ruby'], kind: 'line', re: /(?<![\w.>:$]|\bdef\s+|\bfunction\s+)(eval|exec)\s*\(|new\s+Function\s*\(/, cwe: 95,
     test: (m, line, f) => !(f.lang === 'js' && /\bexec\s*\(/.test(m[0]) && !/eval|Function/.test(m[0])) && !/\.exec\(/.test(line),
     title: 'Dynamic code execution (eval / exec)',
     why: 'Running strings as code lets anyone who controls the string run arbitrary code on your machine or in the user’s browser.',
@@ -141,6 +143,18 @@ export const RULES = [
     fix: 'Use bcrypt, scrypt or Argon2 (e.g. bcrypt.hash in Node, passlib/argon2 in Python).' },
 
   // ---- JavaScript / TypeScript
+  // found on OWASP NodeGoat: swig({ autoescape: false }) is its stored-XSS bug
+  { id: 'template-autoescape-off', sev: 'medium', langs: ['js', 'py'], kind: 'line', cwe: 79,
+    re: /\bautoescape\s*[:=]\s*(false|False)\b|\bnoEscape\s*:\s*true\b|\{%-?\s*autoescape\s+(false|off)\b/,
+    title: 'HTML escaping turned off in templates',
+    why: 'Every value written into a page is inserted as raw HTML, so any user text that reaches a template can run scripts (cross-site scripting).',
+    fix: 'Keep autoescaping on; mark only trusted, pre-sanitised values as safe.' },
+  // found on OWASP NodeGoat: /([0-9]+)+\#/ validates a bank routing number and hangs on long input
+  { id: 'redos-nested-quantifier', sev: 'medium', langs: ['js', 'py'], kind: 'line', cwe: 1333,
+    re: /\/[^/\n]*\((?:[^()/\n]|\\.)*[+*]\)(?:[+*]|\{\d+,\d*\})[^/\n]*\/[dgimsuy]*|\bre\.(?:compile|match|search|fullmatch|sub|split|findall)\(\s*r?["'][^"'\n]*\([^()"'\n]*[+*]\)(?:[+*]|\{\d+,\d*\})/,
+    title: 'Regular expression that can hang (ReDoS)',
+    why: 'A repeated group that itself repeats, like ([0-9]+)+, makes the regex engine try exponentially many ways to match a long non-matching input, freezing the server for one request.',
+    fix: 'Remove the outer repeat (([0-9]+)+ becomes [0-9]+), or limit the input length before matching.' },
   { id: 'js-xss-innerhtml', sev: 'low', langs: ['js'], kind: 'line', cwe: 79,
     re: /\.(innerHTML|outerHTML)\s*\+?=\s*(.+)$|dangerouslySetInnerHTML\s*=\s*\{\{?\s*__html\s*:\s*([^}]+)|document\.write\s*\((.+)\)/,
     test: (m) => {
@@ -184,11 +198,12 @@ export const RULES = [
     title: 'Bare "except:" catches everything',
     why: 'It also catches KeyboardInterrupt, SystemExit and programming errors, hiding real bugs.',
     fix: 'Catch the specific exception (e.g. except ValueError:) or at least except Exception: and log it.' },
-  { id: 'py-except-pass', sev: 'medium', langs: ['py'], kind: 'text', re: /^[ \t]*except[^\n:]*:[ \t]*(#[^\n]*)?\n[ \t]+pass\b/gm, cwe: 390,
-    title: 'Exception silently ignored (except: pass)',
+  { id: 'py-except-pass', sev: 'medium', langs: ['py'], kind: 'text', re: /^[ \t]*except(\s+\(?\s*(Base)?Exception\b[^\n:]*)?[ \t]*:[ \t]*(#[^\n]*)?\n[ \t]+pass\b/gm, cwe: 390,
+    title: 'All exceptions silently ignored (except Exception: pass)',
     why: 'Failures here leave no trace, so bugs surface somewhere else much later.', fix: 'Log the exception (logging.exception) or handle it.' },
   { id: 'py-unsafe-deserialize', sev: 'high', langs: ['py'], kind: 'line', cwe: 502,
     re: /\bpickle\.loads?\s*\(|\byaml\.load\s*\((?![^)]*Loader\s*=\s*(yaml\.)?SafeLoader)|\bmarshal\.loads?\s*\(/,
+    test: (m, line) => !/pickle\.loads?\(\s*pickle\.dumps\(/.test(line), // a round trip of the program's own object
     title: 'Unsafe deserialisation (pickle / yaml.load)',
     why: 'Loading untrusted pickle or YAML data can execute arbitrary code.', fix: 'Use json, or yaml.safe_load.' },
   { id: 'py-debug-true', sev: 'medium', langs: ['py'], kind: 'line', re: /\.run\([^)]*debug\s*=\s*True|^\s*DEBUG\s*=\s*True\b/, cwe: 489,
@@ -202,8 +217,8 @@ export const RULES = [
   // ---- JVM / Go / C / PHP / Ruby / Dart / Rust / shell
   { id: 'java-print-stacktrace', sev: 'low', langs: ['java'], kind: 'line', re: /\.printStackTrace\s*\(\s*\)/, cwe: 209,
     title: 'Error only printed with printStackTrace()', why: 'The error is written to stderr and otherwise ignored; production logs usually miss it.', fix: 'Log it with a logger and handle or rethrow it.' },
-  { id: 'go-ignored-error', sev: 'medium', langs: ['go'], kind: 'text', re: /if\s+err\s*!=\s*nil\s*\{\s*\}|,\s*_\s*:?=\s*[\w.]+\([^)]*\)\s*\n/g, cwe: 391,
-    title: 'Go error ignored', why: 'The error returned by this call is thrown away, so failures go unnoticed.', fix: 'Handle err: return it, wrap it, or log it.' },
+  { id: 'go-ignored-error', sev: 'low', langs: ['go'], kind: 'text', re: /if\s+err\s*!=\s*nil\s*\{\s*\}|,\s*_\s*:?=\s*[\w.]+\([^)]*\)\s*\n/g, cwe: 391,
+    title: 'Go error possibly ignored', why: 'A result of this call is thrown away with _ (or err is checked with an empty block). When it is an error, failures go unnoticed.', fix: 'Handle err: return it, wrap it, or log it.' },
   { id: 'c-unsafe-function', sev: 'medium', langs: ['c'], kind: 'line', re: /\b(gets|strcpy|strcat|sprintf|vsprintf)\s*\(/, cwe: 120,
     test: (m) => m[1] !== 'gets' || true,
     title: 'Unsafe C string function (buffer overflow risk)', why: 'These functions do not check the destination size; long input overwrites memory.',
@@ -255,7 +270,7 @@ export const RULES = [
 ];
 
 const LIKELY = new Set(['sql-injection', 'command-injection', 'weak-random-secret', 'weak-hash-password', 'secret-hardcoded-password', 'js-jwt-no-verify', 'js-cors-any', 'php-superglobal-echo', 'ruby-html-safe']), CHECK = new Set(['js-xss-innerhtml', 'py-assert-check', 'sh-unquoted-rm']);
-const RULE_BY_ID = Object.fromEntries(RULES.map((r) => [r.id, r]));
+export const RULE_BY_ID = Object.fromEntries(RULES.map((r) => [r.id, r]));
 /** certain = the matched text is itself the problem; likely = known-dangerous pattern; check = worth a human look */
 export const confidenceOf = (id) => (CHECK.has(id) ? 'check' : LIKELY.has(id) ? 'likely' : 'certain');
 export const ruleInfo = (id) => RULE_BY_ID[id];
@@ -307,13 +322,15 @@ RULE_BY_ID['complex-function'] = RULES.at(-1);
  */
 export function astFindings(path, ast, text) {
   const lines = text.split('\n'), out = [], snip = (n) => (lines[n - 1] || '').trim().slice(0, 160);
+  // In tests, long or nested callbacks (describe/it blocks) are the normal shape, not a maintenance problem.
+  const test = isTestPath(path);
   for (const fn of ast.functions) {
     const len = fn.endLine - fn.line + 1, name = fn.name === '(anonymous)' ? 'an anonymous function' : `${fn.name}()`;
     if (fn.complexity >= 15) out.push({ rule: 'complex-function', sev: fn.complexity >= 30 ? 'medium' : 'low', conf: 'certain', file: path, line: fn.line, snippet: snip(fn.line),
       detail: `${name} has complexity ${fn.complexity} (${fn.complexity} paths to test), lines ${fn.line}–${fn.endLine}` });
-    if (fn.nesting >= 5) out.push({ rule: 'deep-nesting', sev: 'low', conf: 'certain', file: path, line: fn.line, snippet: snip(fn.line),
+    if (fn.nesting >= 5 && !test) out.push({ rule: 'deep-nesting', sev: 'low', conf: 'certain', file: path, line: fn.line, snippet: snip(fn.line),
       detail: `${name} nests control flow ${fn.nesting} levels deep` });
-    if (len >= 100) out.push({ rule: 'long-function', sev: 'low', conf: 'certain', file: path, line: fn.line, snippet: snip(fn.line),
+    if (len >= 100 && !test) out.push({ rule: 'long-function', sev: 'low', conf: 'certain', file: path, line: fn.line, snippet: snip(fn.line),
       detail: `${name} is ${len} lines long (lines ${fn.line}–${fn.endLine})` });
   }
   return out;
@@ -390,15 +407,15 @@ export function scanRepo(paths) {
   for (const d of dirs) {
     const pre = d ? d + '/' : '';
     if (set.has(pre + 'package.json') && !/node_modules/.test(d) && !['package-lock.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lockb', 'bun.lock', 'npm-shrinkwrap.json'].some((l) => set.has(pre + l)))
-      out.push({ rule: 'no-lockfile', sev: 'low', file: pre + 'package.json', line: 1, snippet: '' });
+      out.push({ rule: 'no-lockfile', sev: 'info', file: pre + 'package.json', line: 1, snippet: '' });
   }
   const hasIgnore = paths.some((p) => p === '.gitignore');
   if (!hasIgnore && paths.length > 5) out.push({ rule: 'no-gitignore', sev: 'low', file: '(repository root)', line: 0, snippet: '' });
   return out;
 }
 RULES.push(
-  { id: 'no-lockfile', sev: 'low', langs: '*', kind: 'repo', cwe: 1104, title: 'No dependency lockfile',
-    why: 'Without package-lock.json / yarn.lock, every install can pull different versions, so "works on my machine" bugs appear.',
+  { id: 'no-lockfile', sev: 'info', langs: '*', kind: 'repo', cwe: 1104, title: 'No dependency lockfile',
+    why: 'Without package-lock.json / yarn.lock, every install of an app can pull different versions, so "works on my machine" bugs appear. Published libraries often leave it out on purpose; apps should commit one.',
     fix: 'Run npm install and commit the generated package-lock.json.' },
   { id: 'no-gitignore', sev: 'low', langs: '*', kind: 'repo', cwe: 538, title: 'No .gitignore file',
     why: 'Without .gitignore, secrets (.env), build output and dependencies are easily committed by accident.',
