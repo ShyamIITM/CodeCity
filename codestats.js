@@ -29,7 +29,7 @@ export function linkMetrics(metrics, paths) {
       else t = resolveImport(spec, p, byPath);
       if (t && t !== p && !seen.has(t)) { seen.add(t); fanIn.set(t, (fanIn.get(t) || 0) + 1); }
     }
-    m.fanOut = seen.size;
+    m.fanOut = seen.size; m.deps = [...seen];
   }
   const testNames = new Set();
   for (const p of paths) if (isTestPath(p)) {

@@ -307,3 +307,11 @@ h3 small.hint { text-transform: none; letter-spacing: 0; font-weight: 400; margi
 .flow li.src::before { background: #d29922; } .flow li.sink::before { background: #f85149; }
 .flow li small { display: inline !important; margin-left: 4px; }
 .flow .snip { margin-top: 3px; }
+/* architecture */
+#archSec h4 { margin: 14px 0 4px; font-size: 13px; } #archSec h4 small { font-weight: 400; display: block; margin-top: 2px; }
+#archSec .btn.block { margin-top: 8px; }
+.lst.arch li { display: flex; gap: 8px; align-items: flex-start; }
+.lst.arch .sw { flex: none; width: 10px; height: 10px; border-radius: 2px; margin-top: 4px; }
+.lst.arch .loop { display: block; line-height: 1.6; }
+.lst.arch .btn.sm { margin-left: 6px; padding: 1px 8px; font-size: 11px; }
+#archSec .bad { color: var(--red); }

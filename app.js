@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
 import { predictRisk, isFix, describe, auc } from './risk.js';
-import { linkMetrics } from './codestats.js';
+import { linkMetrics, isCode } from './codestats.js';
+import { architecture } from './arch.js';
 import { prRisk, addedLines } from './prrisk.js';
-import { astFindings, taintFindings, TAINT_SUPERSEDES, codePatternRule, scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf } from './scan.js';
+import { astFindings, taintFindings, TAINT_SUPERSEDES, codePatternRule, scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf, isTestPath } from './scan.js';
 import { advice, onboarding, people, knowledgeLoss, changeImpact, analyseSource, resolveImport, reportMarkdown, GLOSSARY, isTest } from './insights.js';
 
 const $ = (id) => document.getElementById(id);
@@ -209,7 +210,8 @@ function analyse(data) {
       if (x.st === 'added' && m.born < 0) m.born = i;
     }
   });
-  return { files, byPath, coupling, maxChurn, oldest, authors, model, timeline };
+  const pairList = [...pairs.entries()].filter(([, n]) => n >= 2).map(([k, n]) => { const [a, b] = k.split('\u0000'); return { a, b, n }; });
+  return { files, byPath, coupling, pairs: pairList, maxChurn, oldest, authors, model, timeline };
 }
 
 // ---------------------------------------------------------------- layout
@@ -306,7 +308,15 @@ function metricT(f, by) {
   if (by === 'age') return f.last ? (Date.now() - f.last) / (Date.now() - a.oldest + 1) : 1;
   if (by === 'owners') return f.churn ? Math.min(1, (f.bus - 1) / 3) : 0.5;
 }
+const MODULE_COL = ['#4e79a7', '#f28e2b', '#59a14f', '#e15759', '#b07aa1', '#edc948', '#76b7b2', '#ff9da7', '#9c755f', '#bab0ac', '#86bcb6', '#d4a6c8'];
+const modLabel = (m) => `${m.name.split('/').slice(-2).join('/')} · ${m.hub.startsWith(m.name + '/') ? m.hub.slice(m.name.length + 1) : m.hub.split('/').slice(-2).join('/')}`;
 function legend(by) {
+  if (by === 'module') {
+    const A = state.analysis.arch;
+    $('legend').innerHTML = !A ? `<div class="t">Modules</div><div class="na">Appears when the code scan finishes (it needs the imports).</div>`
+      : `<div class="t">Modules found from imports + co-changes</div><div class="chips">${A.modules.slice(0, 8).map((m, i) => `<span><i style="background:${MODULE_COL[i % MODULE_COL.length]}"></i>${esc(modLabel(m))}</span>`).join('')}<span><i style="background:#2a313b"></i>not linked</span></div>`;
+    return;
+  }
   if (by === 'issues') {
     const sc = state.scan, done = sc && sc.done;
     $('legend').innerHTML = `<div class="t">Proven issues${done ? '' : ' · scanning…'}</div><div class="chips">${[['high', 'High'], ['medium', 'Medium'], ['low', 'Low'], ['info', 'Info'], ['none', 'None found'], ['pending', 'Not scanned']].map(([k, l]) => `<span><i style="background:${ISSUE_COL[k]}"></i>${l}</span>`).join('')}</div>`;
@@ -375,6 +385,7 @@ function restyle() {
     if (live) c = rampColor('heat', heat);
     else if (by === 'issues') c = new THREE.Color(ISSUE_COL[!f.issues ? 'pending' : f.issues.max || 'none']);
     else if (by === 'risk' && f.risk == null) c = new THREE.Color(NA_COL);
+    else if (by === 'module') { const m = state.analysis.arch?.moduleOf.get(f.path); c = new THREE.Color(m == null ? '#2a313b' : MODULE_COL[m % MODULE_COL.length]); }
     else c = rampColor(by, metricT(f, by));
     // roof marker for files with high/medium proven issues
     const mk = !live && f.issues && (f.issues.high || f.issues.medium);
@@ -526,6 +537,34 @@ function linkFiles(root) {
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+function showArch() {
+  const el = $('archSec'), A = state.analysis.arch; if (!el) return;
+  if (!A) { el.innerHTML = `<h3>Architecture</h3><p class="hint">Mapped from the real imports once the code scan finishes.</p>`; return; }
+  if (A.nodes < 4) { el.innerHTML = `<h3>Architecture</h3><p class="hint">Too few linked source files to map modules (${A.nodes}).</p>`; return; }
+  const better = A.q - A.folderQ;
+  el.innerHTML = `<h3>Architecture: how the code is really wired</h3>
+    <p class="hint">Built from ${A.edges} links between ${A.nodes} source files: imports read from the code plus files that change together in git. Groups found by the Louvain method.</p>
+    <table><tr><td${g('modularity')}>Modularity of real groups</td><td><b>${A.q.toFixed(2)}</b></td></tr>
+      <tr><td>Same score for the folder layout</td><td>${A.folderQ.toFixed(2)} ${A.q < 0.3 ? '<span class="pill sev-low">no clear modules: everything is wired to everything</span>' : better > 0.1 ? '<span class="pill sev-medium">folders don\'t match the wiring</span>' : '<span class="pill sev-none">folders match</span>'}</td></tr>
+      <tr><td>Import cycles</td><td>${A.cycles.length ? `<b class="bad">${A.cycles.length}</b>` : '0 ✓'}</td></tr></table>
+    <button id="archColour" class="btn block">Colour the city by module</button>
+    ${A.cycles.length ? `<h4>Import cycles <small class="hint">files that (indirectly) import each other: they can't be understood, tested or reused separately</small></h4>
+    <ul class="lst arch">${A.cycles.slice(0, 6).map((c, i) => `<li><div><b>${c.files.length} files</b> <button class="btn sm" data-cycle="${i}">Show</button>
+      <small class="loop">${c.loop.map((p) => `<span class="f" data-p="${esc(p)}">${esc(p.split('/').pop())}</span>`).join(' → ')}</small></div></li>`).join('')}</ul>` : ''}
+    <h4>Modules <small class="hint">cohesion = share of each group's links that stay inside it</small></h4>
+    <ul class="lst arch">${A.modules.slice(0, 8).map((m, i) => `<li><i class="sw" style="background:${MODULE_COL[i % MODULE_COL.length]}"></i><div><b>${esc(modLabel(m))}</b>
+      <small>${m.files.length} files · cohesion ${Math.round(m.cohesion * 100)}% · spans ${m.spread} folder${m.spread === 1 ? '' : 's'}${m.spread > 1 ? `: ${m.folders.slice(0, 3).map(([d]) => esc(d)).join(', ')}` : ''}</small></div></li>`).join('')}</ul>
+    ${A.misplaced.length ? `<h4>Possibly misplaced files <small class="hint">they live in one folder but are wired to another</small></h4>
+    <ul class="lst arch">${A.misplaced.slice(0, 6).map((x) => `<li><div><span class="f" data-p="${esc(x.path)}">${esc(x.path)}</span>
+      <small>${Math.round(x.share * 100)}% of its links go to <b>${esc(x.to)}/</b> (weight ${x.toW} vs ${x.homeW} in its own folder)</small></div></li>`).join('')}</ul>` : ''}`;
+  linkFiles(el);
+  $('archColour').onclick = () => { $('colorBy').value = 'module'; restyle(); };
+  el.querySelectorAll('[data-cycle]').forEach((b) => (b.onclick = () => {
+    const c = A.cycles[+b.dataset.cycle], m = new Map(c.files.map((p) => [p, '#d29922']));
+    for (const p of c.loop) m.set(p, '#f85149');
+    setFocus(m, `Import cycle: ${c.files.length} files · red = the shortest loop`);
+  }));
+}
 function showStats() {
   const { data, analysis: a } = state;
   const loc = a.files.reduce((s, f) => s + f.loc, 0);
@@ -735,6 +774,9 @@ function recomputeRisk(sc) {
   model.codeRead = sc.metrics.size; model.codeTotal = [...code.values()].filter((c) => c.code).length;
   a.model = model;
   for (const f of a.files) f.risk = model.ok ? model.risk.get(f.path) ?? null : null;
+  const deps = new Map(); for (const [p, c] of code) if (c.deps) deps.set(p, c.deps);
+  a.arch = architecture({ paths: data.files.map((f) => f.path), deps, pairs: a.pairs, include: (p) => isCode(p) && !isTestPath(p) });
+  showArch();
   restyle(); showModel();
   if (selected >= 0) select(selected, false);
 }
@@ -1255,7 +1297,7 @@ async function run(repoStr, path, demo) {
     state = { data, analysis: analyse(data) }; selected = -1;
     focus = null; $('focusBar').hidden = true;
     state.scan = null; scanRun++;
-    setupTimeline(); buildCity(); showStats(); showModel(); select(-1); showExtras(); showTab('city');
+    setupTimeline(); buildCity(); showStats(); showArch(); showModel(); select(-1); showExtras(); showTab('city');
     startScan();
     $('loader').hidden = true;
     status(`${data.name}: ${state.analysis.files.length} files, ${data.commits.length} commits${data.partial ? ' (stopped early — GitHub limit reached; add a token for more)' : ''}`, !!data.partial, !data.partial);

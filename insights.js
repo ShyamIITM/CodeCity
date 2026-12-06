@@ -10,6 +10,7 @@ const stem = (p) => base(p).replace(/\.(test|spec)(?=\.)/i, '').replace(/^test_|
 
 // ------------------------------------------------------------------ glossary
 export const GLOSSARY = {
+  'modularity': 'Newman modularity Q (0–1): how much more of the wiring stays inside each group than chance would give. Above ~0.3 means clear modules. If the real groups score much higher than the folders, the folders don\'t reflect how the code actually depends on itself.',
   'Churn': 'How many commits touched the file. Files that change a lot are where the action — and the bugs — usually are.',
   'Est. LOC': 'Estimated lines of code (file size ÷ 40 bytes). Building height by default.',
   'Hotspot': 'High churn × large size. Big files that keep changing are the most expensive code to maintain; refactoring them pays off most.',
