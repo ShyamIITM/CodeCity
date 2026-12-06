@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CodeCity — Git Forensics</title>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=5">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
 <body>
 <header id="top">
   <div class="brand">
     <div class="logo">▦</div>
-    <div><h1>Code<span>City</span></h1><small>Git forensics for any repo</small></div>
+    <div><h1>Code<span>City</span></h1><small>Git forensics for any repo <b class="ver" title="Build version: if you don't see v5, press Ctrl+Shift+R">v5 · deep analysis</b></small></div>
   </div>
 
   <form id="form" class="repo-bar">
@@ -122,6 +122,7 @@
 
     <div class="tab on" id="tab-city">
       <section id="inspector"></section>
+      <section id="deepSec"></section>
       <section id="stats"></section>
       <section id="model"></section>
       <section id="hotlist"></section>
@@ -164,6 +165,6 @@
     <div class="mbody"><pre id="mCode"></pre></div>
   </div>
 </div>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

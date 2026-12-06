@@ -12,6 +12,14 @@ Without a token the anonymous API limit (60 req/h) allows ~40 commits per analys
 GitHub token (no scopes needed) to analyse up to 300. Results are cached in localStorage for 24h.
 Deep-link: `index.html#owner/repo:subfolder`.
 
+## What's new (v5 · deep analysis)
+The **Deep analysis** card at the top of the Explore tab shows three things:
+- traced data flows (user input reaching SQL, a shell, eval and so on);
+- the architecture map (import cycles and real modules);
+- bug origins (which commit introduced each fix's bug).
+
+The header shows the build version. If you don't see **v5**, press Ctrl+Shift+R.
+
 ## Deploy (free)
 Settings → Pages → Deploy from branch → `main` / root.
 

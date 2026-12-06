@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import { OrbitControls } from './vendor/OrbitControls.js';
-import { predictRisk, isFix, describe, auc } from './risk.js';
-import { linkMetrics, isCode } from './codestats.js';
-import { architecture } from './arch.js';
-import { traceOrigin, summarize } from './szz.js';
-import { prRisk, addedLines } from './prrisk.js';
-import { astFindings, taintFindings, TAINT_SUPERSEDES, codePatternRule, scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf, isTestPath } from './scan.js';
-import { advice, onboarding, people, knowledgeLoss, changeImpact, analyseSource, resolveImport, reportMarkdown, GLOSSARY, isTest } from './insights.js';
+import { predictRisk, isFix, describe, auc } from './risk.js?v=5';
+import { linkMetrics, isCode } from './codestats.js?v=5';
+import { architecture } from './arch.js?v=5';
+import { traceOrigin, summarize } from './szz.js?v=5';
+import { prRisk, addedLines } from './prrisk.js?v=5';
+import { astFindings, taintFindings, TAINT_SUPERSEDES, codePatternRule, scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf, isTestPath } from './scan.js?v=5';
+import { advice, onboarding, people, knowledgeLoss, changeImpact, analyseSource, resolveImport, reportMarkdown, GLOSSARY, isTest } from './insights.js?v=5';
 
 const $ = (id) => document.getElementById(id);
 const DAY = 86400000;
@@ -538,6 +538,22 @@ function linkFiles(root) {
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+/** Top-of-Explore summary of the deep analyses, each with a button to its full view. */
+function showDeep() {
+  const el = $('deepSec'); if (!el || !state?.analysis) return;
+  const sc = state.scan, A = state.analysis.arch, fixes = state.data.commits.filter(isFix).length, demo = state.data.name.startsWith('demo/');
+  const row = (icon, title, body, btn, id) => `<li><i class="di">${icon}</i><div><b>${title}</b><small>${body}</small></div>${btn ? `<button class="btn sm" id="${id}">${btn}</button>` : ''}</li>`;
+  const scanning = !sc || !sc.done;
+  el.innerHTML = `<h3>Deep analysis</h3><ul class="deep">
+    ${row('⇢', 'Traced data flows', scanning ? 'Reading the code…' : sc.traced ? `<span class="bad">${sc.traced}</span> place${sc.traced === 1 ? '' : 's'} where user input reaches a dangerous call (SQL, shell, eval, files, HTML…), traced line by line` : 'No user input reaches a dangerous call ✓', !scanning && sc.traced ? 'See paths' : '', 'deepTaint')}
+    ${row('◫', 'Architecture', !A ? 'Mapping imports after the scan…' : A.nodes < 4 ? 'Too few linked source files to map' : `${A.cycles.length ? `<span class="bad">${A.cycles.length}</span> import cycle${A.cycles.length === 1 ? '' : 's'}` : 'No import cycles ✓'} · ${A.modules.length} modules · modularity ${A.q.toFixed(2)} (folders ${A.folderQ.toFixed(2)})`, A && A.nodes >= 4 ? 'Show map' : '', 'deepArch')}
+    ${row('⟵', 'Bug origins', !fixes ? 'No bug-fix commits in the analysed history' : !demo && !getToken() ? `${fixes} bug fixes found. Add a token to trace which commits introduced them` : szz?.summary && szz.repo === state.data.name ? `${szz.summary.traced} of ${szz.summary.fixes} fixes traced · bugs lived a median of ${days(szz.summary.medianDays).replace(' earlier', '')}` : `${fixes} bug fixes found: trace which commits introduced them`, fixes && (demo || getToken()) ? 'Trace' : '', 'deepSzz')}
+  </ul>`;
+  const go = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
+  go('deepTaint', () => { issueFilter.q = 'traced'; showTab('issues'); showIssues(); });
+  go('deepArch', () => { $('colorBy').value = 'module'; restyle(); $('archSec').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  go('deepSzz', () => { showTab('proof'); const s2 = $('szzSec'); s2?.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (!szz || szz.repo !== state.data.name) $('szzRun')?.click(); });
+}
 function showArch() {
   const el = $('archSec'), A = state.analysis.arch; if (!el) return;
   if (!A) { el.innerHTML = `<h3>Architecture</h3><p class="hint">Mapped from the real imports once the code scan finishes.</p>`; return; }
@@ -567,6 +583,7 @@ function showArch() {
   }));
 }
 function showStats() {
+  queueMicrotask(showDeep);
   const { data, analysis: a } = state;
   const loc = a.files.reduce((s, f) => s + f.loc, 0);
   const days = data.commits.length ? Math.round((Date.now() - a.oldest) / DAY) : 0;
@@ -650,7 +667,7 @@ const astCalls = new Map();
 /** Parse a file with Tree-sitter in a worker. Resolves to {lang, functions, calls, commentOnly} or null (unsupported language). */
 function astInWorker(path, text) {
   if (!astWorker) {
-    astWorker = new Worker('ast.worker.js');
+    astWorker = new Worker('ast.worker.js?v=5');
     const reset = () => { astWorker?.terminate(); astWorker = null; for (const cb of astCalls.values()) cb(null); astCalls.clear(); };
     astWorker.onmessage = (e) => { const cb = astCalls.get(e.data.id); astCalls.delete(e.data.id); cb?.(e.data.result); if (e.data.fatal) reset(); };
     astWorker.onerror = reset;
@@ -662,7 +679,7 @@ let scanWorker = null, scanSeq = 0;
 const workerCalls = new Map();
 function scanInWorker(path, text) {
   if (!scanWorker) {
-    scanWorker = new Worker(new URL('./scan.worker.js', import.meta.url), { type: 'module' });
+    scanWorker = new Worker(new URL('./scan.worker.js?v=5', import.meta.url), { type: 'module' });
     scanWorker.onmessage = (e) => { const cb = workerCalls.get(e.data.id); workerCalls.delete(e.data.id); cb?.(e.data); };
   }
   const id = ++scanSeq;
@@ -744,7 +761,7 @@ async function startScan() {
   } else if (deps.length) sc.deps = { status: 'demo', count: deps.length };
   if (run !== scanRun) return;
   sc.done = true;
-  applyFindings(); updateScanUI(); showReport();
+  applyFindings(); updateScanUI(); showReport(); showDeep();
   status(`Scan complete: ${countBy(visibleFindings()).total} proven issue${countBy(visibleFindings()).total === 1 ? '' : 's'} in ${sc.scanned} files`, false, true);
 }
 let scanRun = 0;
@@ -777,7 +794,7 @@ function recomputeRisk(sc) {
   for (const f of a.files) f.risk = model.ok ? model.risk.get(f.path) ?? null : null;
   const deps = new Map(); for (const [p, c] of code) if (c.deps) deps.set(p, c.deps);
   a.arch = architecture({ paths: data.files.map((f) => f.path), deps, pairs: a.pairs, include: (p) => isCode(p) && !isTestPath(p) });
-  showArch();
+  showArch(); showDeep();
   restyle(); showModel();
   if (selected >= 0) select(selected, false);
 }
@@ -1009,7 +1026,7 @@ document.addEventListener('click', async (e) => {
     try { szz.traces.push(await traceOrigin(c.sha, io, { maxFiles: 4 })); } catch (err) { szz.traces.push({ fix: { sha: c.sha, msg: c.msg }, origins: [], files: [], lines: 0, reason: err.message || String(err) }); if (/limit/i.test(err.title || err.message)) break; }
     szz.done++; if ($('tab-proof').classList.contains('on')) showProof();
   }
-  szz.running = false; szz.summary = summarize(szz.traces, state.data.commits, isFix); showProof();
+  szz.running = false; szz.summary = summarize(szz.traces, state.data.commits, isFix); showProof(); showDeep();
 });
 
 // ---------------------------------------------------------------- proof (time machine)
@@ -1327,7 +1344,7 @@ function demoText(path) {
   if (path === '.env') return 'PORT=3000\nDATABASE_URL=postgres://admin:Pa55w0rd!@db.internal:5432/app\n';
   if (path === 'package.json') return JSON.stringify({ name: 'demo', dependencies: { lodash: '4.17.15', express: '4.16.0' } }, null, 2);
   if (path === 'src/core/file0.ts') return `import { db } from '../net/file1';\n\n// FIXME: this grew too big\nexport async function findUser(req) {\n  const sql = "SELECT * FROM users WHERE id = " + req.params.id;\n  try {\n    return await db.query(sql);\n  } catch (e) {}\n}\n\nexport function render(el, user) {\n  el.innerHTML = \`<h1>\${user.name}</h1>\`;\n}\n`;
-  if (path === 'src/net/file1.ts') return `const API_KEY = "sk_demo_93hf83hf9a2k";\nexport const resetToken = () => Math.random().toString(36).slice(2);\nexport function check(a, b) { return a == b; }\n`;
+  if (path === 'src/net/file1.ts') return `import { render } from '../core/file0';\nimport { exec } from 'child_process';\nconst API_KEY = "sk_demo_93hf83hf9a2k";\nexport const resetToken = () => Math.random().toString(36).slice(2);\nexport function check(a, b) { return a == b; }\nexport function ping(req, res) {\n  const host = req.query.host;\n  exec('ping -c 1 ' + host, (e, out) => res.send(out));\n}\n`;
   if (path === 'src/util/file3.ts') return 'export function f(x) {\n' + '  if (x) {\n'.repeat(6) + '    return 1;\n' + '  }\n'.repeat(6) + '}\n';
   if (/\.md$/.test(path)) return '# Demo\n\nSample documentation.\n';
   return demoSource(path);

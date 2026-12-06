@@ -4,7 +4,7 @@
 // parameter count), every call site by name, and the lines that hold only comments.
 // It also runs taint tracking (taint.js): does untrusted input reach a dangerous call?
 /* global TreeSitter, CodeCityTaint */
-importScripts('vendor/tree-sitter/tree-sitter.js', 'taint.js');
+importScripts('vendor/tree-sitter/tree-sitter.js', 'taint.js?v=5');
 const TAINT_LANGS = new Set(['javascript', 'typescript', 'tsx', 'python', 'php', 'java', 'go']);
 const TEST_PATH = /(^|\/)(__tests__|tests?|spec|fixtures?|__mocks__|e2e)\/|[._-](test|spec)\.[a-z]+$|_test\.go$|Test\.(java|kt|php)$/i;
 
