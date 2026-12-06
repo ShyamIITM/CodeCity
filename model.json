@@ -1,6 +1,6 @@
 {
  "version": 3,
- "date": "2026-12-05",
+ "date": "2026-12-06",
  "features": [
   "churn",
   "size",
@@ -47,7 +47,7 @@
  "files": 564729,
  "commits": 120212,
  "labels": {
-  "confirmedRepos": 66,
+  "confirmedRepos": 70,
   "rule": "Bug-fix commit = message says fix/bug/crash/… and is not cosmetic (typo, lint, format, docs-only, tests-only); plus commits referencing a GitHub issue/PR labelled as a bug."
  },
  "eval": {
