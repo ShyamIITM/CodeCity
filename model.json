@@ -47,7 +47,7 @@
  "files": 564729,
  "commits": 120212,
  "labels": {
-  "confirmedRepos": 72,
+  "confirmedRepos": 73,
   "rule": "Bug-fix commit = message says fix/bug/crash/… and is not cosmetic (typo, lint, format, docs-only, tests-only); plus commits referencing a GitHub issue/PR labelled as a bug."
  },
  "eval": {
