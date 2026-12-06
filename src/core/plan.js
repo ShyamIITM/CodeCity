@@ -35,7 +35,10 @@ export function actionPlan({ findings = [], files = [], arch = null, functions =
 
   // 1. security and correctness findings; several hits of one rule in one file become one item
   const groups = new Map();
+  // a key file whose content was also found as a private key is one problem, not two
+  const keyContent = new Set(findings.filter((x) => x.rule === 'secret-private-key').map((x) => x.file));
   for (const x of findings) {
+    if (x.rule === 'key-file-committed' && keyContent.has(x.file)) continue;
     if (x.sev === 'info' || x.rule === 'todo-marker') continue;
     const k = `${x.rule}|${x.file}${x.rule === 'complex-function' ? '|' + x.line : ''}`, g = groups.get(k);
     if (g) { g.extra.push(x); continue; }

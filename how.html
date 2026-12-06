@@ -141,7 +141,7 @@
   <div class="steps">
     <div class="card"><h3><i>⟲</i>Proof tab</h3><p>Pick a past date. CodeCity predicts using <b>only the history before it</b>, then shows which of its top 10 files really needed bug fixes afterwards, with commit links. It compares against picking at random and against picking the most-edited files, and lists the files it missed.</p></div>
     <div class="card"><h3><i>⇄</i>Review tab</h3><p>Paste a pull request. You get a risk level built from measured facts: size, spread, bug-prone files, recent fixes, forgotten co-changes, the author's experience with these files, and tests. It also lists proven issues on the <b>exact lines the PR adds</b>, found by scanning the PR's new code.</p></div>
-    <div class="card"><h3><i>✓</i>Automated tests</h3><p><b>417 checks</b> (<code>npm test</code>) run on every training run: each rule has code that must trigger it and code that must not. There are also tests for taint flows (including real false alarms that must stay silent), suggested fixes, the action plan, SARIF output, the command line, graph algorithms, SZZ, bug-fix detection, code signals, risk prediction and PR scoring.</p></div>
+    <div class="card"><h3><i>✓</i>Automated tests</h3><p><b>432 checks</b> (<code>npm test</code>) run on every training run: each rule has code that must trigger it and code that must not. There are also tests for taint flows (including real false alarms that must stay silent), suggested fixes, the action plan, SARIF output, the command line, graph algorithms, SZZ, bug-fix detection, code signals, risk prediction and PR scoring. Every false alarm found by running CodeCity on 11 real projects is a test too: <a href="docs/real-world-results.md">results</a>.</p></div>
   </div>
 
   <h2 id="act">5 · From findings to fixes</h2>
@@ -186,7 +186,7 @@
   let M = null; try { const r = await fetch('model.json'); if (r.ok) M = await r.json(); } catch { /* offline */ }
   const L = M?.loro;
   $('stats').innerHTML = stat(RULES.length, 'evidence rules') + stat('13', 'languages parsed (Tree-sitter)') +
-    (M ? stat(M.repos, 'repos the model learned from') + stat(L ? L.auc.toFixed(2) : '–', `AUC on unseen repos (baseline ${L ? L.baseAuc.toFixed(2) : '–'})`) + stat(`${L?.beatsBaseline ?? '–'}/${L?.repos ?? M.repos}`, 'repos where it beats the baseline') : '') + stat('417', 'automated tests');
+    (M ? stat(M.repos, 'repos the model learned from') + stat(L ? L.auc.toFixed(2) : '–', `AUC on unseen repos (baseline ${L ? L.baseAuc.toFixed(2) : '–'})`) + stat(`${L?.beatsBaseline ?? '–'}/${L?.repos ?? M.repos}`, 'repos where it beats the baseline') : '') + stat('432', 'automated tests');
   if (M) {
     $('modelLead').innerHTML = `Model trained ${esc(M.date)} on <b>${M.repos}</b> public repositories (${(M.commits || 0).toLocaleString()} commits${M.snapshots ? `, ${M.snapshots} history snapshots` : ''}). On repositories it never saw, it ranks files at AUC <b>${L.auc.toFixed(2)}</b>, against ${L.baseAuc.toFixed(2)} for “most edited files” (1.0 = perfect, 0.5 = coin flip).${M.eval?.clean100 ? ` With only 100 commits of history: ${M.eval.clean100.auc.toFixed(2)} vs ${M.eval.clean100.baseAuc.toFixed(2)}.` : ''}${M.eval?.conf300 ? ` Against confirmed bugs only (issues labelled “bug”): ${M.eval.conf300.auc.toFixed(2)} vs ${M.eval.conf300.baseAuc.toFixed(2)}.` : ''}`;
     if (M.labels?.rule) $('labelRule').textContent = M.labels.rule + (M.labels.confirmedRepos ? ` ${M.labels.confirmedRepos} of the training repos had bug labels.` : '');

@@ -67,6 +67,10 @@ ok(t[0].file === 'a.js' && t[1].file === 'b.js', 'ties broken by path');
   ok(at('empty-catch') < at('sql-injection'), 'certain medium finding above an untraced SQL pattern', p.map((x) => x.id));
   ok(at('empty-catch') < at('secret-private-key'), 'test key below a real code finding', p.map((x) => x.id));
 }
+{
+  const p = actionPlan({ findings: [{ rule: 'key-file-committed', sev: 'high', conf: 'certain', file: 'certs/server.key', line: 0 }, { rule: 'secret-private-key', sev: 'high', conf: 'certain', file: 'certs/server.key', line: 1 }] });
+  ok(p.length === 1 && p[0].id.includes('secret-private-key'), 'a committed key file is one plan item, not two (NodeGoat)', p.map((x) => x.id));
+}
 const md = planChecklist(plan.slice(0, 2), 'acme/shop');
 ok(md.startsWith('## CodeCity action plan for acme/shop') && (md.match(/- \[ \]/g) || []).length === 2 && md.includes('`src/db/client.ts:10`'), 'checklist markdown', md);
 

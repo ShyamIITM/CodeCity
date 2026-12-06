@@ -10,7 +10,7 @@ CodeCity reads a repository's code and its git history and turns them into a 3D 
 
 It runs entirely in your browser (no server, no install) or on your machine from the command line, so private code never has to leave it.
 
-![CodeCity overview: the action plan beside the 3D city](docs/overview.jpg)
+![CodeCity on OWASP NodeGoat: the action plan beside the 3D city](docs/overview.jpg)
 
 ## What it does for you
 
@@ -27,7 +27,7 @@ It runs entirely in your browser (no server, no install) or on your machine from
 | **Team** | Who knows what, what would be left without an expert if someone left, and good first files for newcomers. | leads, newcomers |
 | **Export** | Markdown report, action-plan checklist, **SARIF** (for GitHub code scanning and IDEs) and JSON. | everyone |
 
-![A traced SQL injection with its suggested fix](docs/traced-flow-fix.jpg)
+![NodeGoat's eval injection, traced from the request to the call, with its suggested fix](docs/traced-flow-fix.jpg)
 
 ## Quick start
 
@@ -58,7 +58,7 @@ npm run scan -- . --fail-on high                   # exit code 1 if a high-sever
 Other options: `--json`, `--md`, `--deps` (check dependency versions on OSV.dev; the only network call), `--no-history`, `--top N`.
 The command line runs the exact same analysis as the web app, and reads `git log` for the risk model and ownership.
 
-![The command line on the demo shop](docs/cli.png)
+![The command line on OWASP NodeGoat](docs/cli.png)
 
 **In CI:** copy [`examples/codecity-ci.yml`](examples/codecity-ci.yml) to `.github/workflows/`. Findings appear as code-scanning alerts on your pull requests, with the traced path and the suggested fix.
 
@@ -78,7 +78,14 @@ Every number below is measured on projects the model never saw during training (
 
 The model is a logistic regression over signals from history (changes, authors, past fixes, co-changes, recency) and from the code (size, decisions, imports in and out, tests, proven issues). It is retrained by a GitHub Action ([`train/`](train/)). A high score means “likely to need a fix”, never “has a bug”: the Issues tab is for proven problems. Bug fixes are recognised from commit messages, so projects that don't write “fix” are under-counted.
 
-![Proof: rewinding to a past date and checking the prediction](docs/proof.jpg)
+![Proof on Flask: rewinding to a past date and checking the prediction](docs/proof.jpg)
+
+![Bug origins on Flask: each fix and the earlier change that introduced the bug](docs/origins.jpg)
+
+## Tested on real code bases
+
+CodeCity was run on 11 real repositories: Express, Flask, Gin, Laravel, gson, axios, three.js and Django, plus the deliberately vulnerable OWASP NodeGoat, OWASP Juice Shop and DVWA. Every finding was read by hand and every false alarm was fixed and turned into a regression test. For example, Laravel went from 160 high-severity findings to 12, and Django from 265 medium to 49. The vulnerable apps kept their real ones: NodeGoat's `eval` injection, open redirect, SSRF, XSS and ReDoS; DVWA's SQL, command and redirect injections.
+[docs/real-world-results.md](docs/real-world-results.md) has the full tables, including what is still missed.
 
 ## How it works
 
@@ -107,7 +114,7 @@ src/ui/                    views (overview, issues, risk, review, team), 3D city
 src/workers/               scan and parser Web Workers
 cli/codecity.mjs           the command line
 train/                     model training (GitHub Action)
-test/                      417 checks: node test/run.mjs
+test/                      432 checks: node test/run.mjs
 vendor/                    three.js, Tree-sitter runtime and grammars (MIT)
 examples/codecity-ci.yml   GitHub workflow for your repository
 ```
@@ -118,7 +125,7 @@ examples/codecity-ci.yml   GitHub workflow for your repository
 npm test
 ```
 
-417 checks across 11 suites:
+432 checks across 11 suites:
 - the rules: every rule on vulnerable and safe code;
 - taint tracking on real parses, including false alarms found on real projects;
 - suggested fixes: the exact fixed code;
