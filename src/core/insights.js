@@ -14,7 +14,7 @@ export const GLOSSARY = {
   'Churn': 'How many commits touched the file. Files that change a lot are where the action, and the bugs, usually are.',
   'Est. LOC': 'Estimated lines of code (file size ÷ 40 bytes). Building height by default.',
   'Hotspot': 'Changes often × large. Big files that keep changing are the most expensive code to maintain; improving them pays off most.',
-  'Predicted bug risk': 'The chance this file needs a bug fix soon, from a model trained on the history of 70+ public projects and checked on projects it never saw.',
+  'Predicted bug risk': 'The chance this file needs a bug fix soon, from a model trained on the history of 80+ public projects and checked on projects it never saw.',
   'Ranking accuracy': 'How often the model ranks a file that later needed a bug fix above one that didn\'t, on history it never saw (technically: ROC AUC). 0.5 = coin flip, 0.7+ = useful, 1.0 = perfect.',
   'Hits in top 10': 'Of the 10 files the model ranked riskiest, how many really needed a bug fix afterwards (technically: precision at 10).',
   'Bus factor': 'Fewest people who together made more than half the changes to a file. 1 means one person leaving takes the knowledge with them.',
