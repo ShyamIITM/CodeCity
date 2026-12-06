@@ -53,7 +53,7 @@
 <body>
 <header>
   <a class="brand" href="./">Code<span>City</span></a>
-  <nav><a href="#architecture">Architecture</a><a href="#evidence">Evidence</a><a href="#model">Model</a><a href="#proof">Proof</a><a href="#rules">Rules</a><a href="#limits">Limits</a></nav>
+  <nav><a href="#architecture">Architecture</a><a href="#evidence">Evidence</a><a href="#deep">Deep analysis</a><a href="#model">Model</a><a href="#proof">Proof</a><a href="#rules">Rules</a><a href="#limits">Limits</a></nav>
   <a class="cta" style="margin:0;padding:6px 12px;font-size:13.5px" href="./">Open the app</a>
 </header>
 <main>
@@ -80,19 +80,19 @@
       <rect class="zone" x="8" y="8" width="700" height="454"/><text class="z" x="26" y="32">IN YOUR BROWSER</text>
       <rect class="zone" x="724" y="8" width="248" height="454"/><text class="z" x="742" y="32">OFFLINE (GITHUB ACTION)</text>
 
-      <rect class="box" x="26" y="52" width="170" height="70"/><text class="t" x="42" y="80">GitHub REST API</text><text class="s" x="42" y="100">tree · commits · file text</text>
+      <rect class="box" x="26" y="52" width="170" height="70"/><text class="t" x="42" y="80">GitHub API</text><text class="s" x="42" y="100">files · history · blame</text>
       <rect class="box" x="26" y="146" width="170" height="70"/><text class="t" x="42" y="174">OSV.dev</text><text class="s" x="42" y="194">known vulnerabilities</text>
 
       <rect class="box" x="236" y="52" width="200" height="70"/><text class="t" x="252" y="80">History analysis</text><text class="s" x="252" y="100">churn · owners · co-changes</text>
-      <rect class="box" x="236" y="146" width="200" height="88"/><text class="t" x="252" y="174">Evidence scan</text><text class="s" x="252" y="194">49 rules · secret masking</text><text class="s" x="252" y="212">Web Worker</text>
-      <rect class="box" x="236" y="258" width="200" height="88"/><text class="t" x="252" y="286">Tree-sitter parser</text><text class="s" x="252" y="306">WebAssembly · 13 languages</text><text class="s" x="252" y="324">functions · complexity · calls</text>
+      <rect class="box" x="236" y="146" width="200" height="88"/><text class="t" x="252" y="174">Evidence scan</text><text class="s" x="252" y="194">56 rules · secret masking</text><text class="s" x="252" y="212">Web Worker</text>
+      <rect class="box" x="236" y="258" width="200" height="88"/><text class="t" x="252" y="286">Tree-sitter parser</text><text class="s" x="252" y="306">WebAssembly · 13 languages</text><text class="s" x="252" y="324">functions · taint flows · imports</text>
       <rect class="box" x="236" y="370" width="200" height="70"/><text class="t" x="252" y="398">Code signals</text><text class="s" x="252" y="418">LOC · fan-in · tests · issues</text>
 
       <rect class="box" x="476" y="146" width="208" height="88" style="stroke:#f0883e"/><text class="t" x="492" y="174">Risk model</text><text class="s" x="492" y="194">explainable logistic regression</text><text class="s" x="492" y="212">+ per-file reasons</text>
       <rect class="box" x="476" y="52" width="208" height="70"/><text class="t" x="492" y="80">3D city (Three.js)</text><text class="s" x="492" y="100">treemap · roofs · timeline</text>
       <rect class="box" x="476" y="258" width="208" height="182"/><text class="t" x="492" y="286">What you see</text>
-      <text class="s" x="492" y="310">Issues — line-level proof</text><text class="s" x="492" y="330">Proof — rewind &amp; check</text><text class="s" x="492" y="350">Review — PR risk + new issues</text>
-      <text class="s" x="492" y="370">Start · People · Report</text><text class="s" x="492" y="390">Inspector — why this score</text><text class="s" x="492" y="410">Code viewer — functions</text>
+      <text class="s" x="492" y="310">Issues — proof + data flows</text><text class="s" x="492" y="330">Proof — rewind &amp; check</text><text class="s" x="492" y="350">Review — PR risk + new issues</text>
+      <text class="s" x="492" y="370">Start · People · Report</text><text class="s" x="492" y="390">Inspector — why this score</text><text class="s" x="492" y="410">Code viewer — functions</text><text class="s" x="492" y="430">Explore — modules · import cycles</text>
 
       <rect class="box" x="742" y="52" width="212" height="88"/><text class="t" x="758" y="80">94 public repositories</text><text class="s" x="758" y="100">8+ languages, cloned</text><text class="s" x="758" y="118">+ GitHub "bug" labels</text>
       <rect class="box" x="742" y="170" width="212" height="88"/><text class="t" x="758" y="198">train/train.mjs</text><text class="s" x="758" y="218">same feature code as the app</text><text class="s" x="758" y="236">grouped 10-fold validation</text>
@@ -115,7 +115,15 @@
     <div class="card"><h3><i>④</i>Confidence labels</h3><p><b>Certain</b>: the matched text is the problem (a key, a conflict marker). <b>Likely</b>: a known-dangerous pattern (SQL built from strings). <b>Check</b>: worth a human look. False alarms can be dismissed and stay dismissed.</p></div>
   </div>
 
-  <h2 id="model">2 · The risk model: trained, tested, explainable</h2>
+  <h2 id="deep">2 · Deep analysis</h2>
+  <p class="sub">Three analyses that go past pattern matching. Each one shows its evidence step by step.</p>
+  <div class="steps">
+    <div class="card"><h3><i>⇢</i>Taint tracking</h3><p>For JS/TS, Python, PHP, Java and Go, CodeCity follows untrusted input (request parameters, form fields, the URL) through assignments, string building and calls to local functions. It reports a finding only if the input reaches a dangerous call (SQL, shell, <code>eval</code>, file paths, HTML, fetch, redirects) without passing a sanitizer such as <code>parseInt</code>, <code>shlex.quote</code> or <code>htmlspecialchars</code>. The Issues tab shows every step, line by line. Checked against 19,000 files from 94 real projects to keep false alarms low.</p></div>
+    <div class="card"><h3><i>◫</i>Architecture map</h3><p>Imports read from the parsed code, plus files that change together in git, form a graph. <b>Tarjan's algorithm</b> finds import cycles and shows the shortest loop in each one. The <b>Louvain method</b> finds the real modules. Their <b>modularity</b> score is compared with the folder layout, and files that live in one folder but are wired to another are flagged.</p></div>
+    <div class="card"><h3><i>⟵</i>Bug origin finder</h3><p>The <b>SZZ algorithm</b> (Śliwerski, Zimmermann &amp; Zeller) works on any bug-fix commit. It takes the lines the fix repaired, blames them on the commit before the fix, and finds the change that introduced the bug. Across recent fixes it reports how long bugs lived, how large the commits that caused them were compared with typical commits, and how many came from earlier fixes. It looks at commits, never at people.</p></div>
+  </div>
+
+  <h2 id="model">3 · The risk model: trained, tested, explainable</h2>
   <p class="sub" id="modelLead">Loading model.json…</p>
   <div class="steps">
     <div class="card"><h3><i>Q</i>What does it predict?</h3><p>Which files will need a <b>bug fix</b> in the next 100 commits. It learns from snapshots of real projects: the 300 (or 100) commits the app would see, then what actually happened next.</p></div>
@@ -129,24 +137,26 @@
   <h3>Scores on projects the model never saw</h3>
   <div class="scroll"><table id="perRepo"><tr><td>Loading…</td></tr></table></div>
 
-  <h2 id="proof">3 · Prove it on any repo</h2>
+  <h2 id="proof">4 · Prove it on any repo</h2>
   <div class="steps">
     <div class="card"><h3><i>⟲</i>Proof tab</h3><p>Pick a past date. CodeCity predicts using <b>only the history before it</b>, then shows which of its top 10 files really needed bug fixes afterwards, with commit links. It compares against picking at random and against picking the most-edited files, and lists the files it missed.</p></div>
     <div class="card"><h3><i>⇄</i>Review tab</h3><p>Paste a pull request. You get a risk level built from measured facts: size, spread, bug-prone files, recent fixes, forgotten co-changes, the author's experience with these files, and tests. It also lists proven issues on the <b>exact lines the PR adds</b>, found by scanning the PR's new code.</p></div>
-    <div class="card"><h3><i>✓</i>Automated tests</h3><p><b>209 checks</b> run on every training run: each rule has code that must trigger it and code that must not, plus tests for bug-fix detection, code signals, risk prediction and PR scoring.</p></div>
+    <div class="card"><h3><i>✓</i>Automated tests</h3><p><b>302 checks</b> run on every training run: each rule has code that must trigger it and code that must not. There are also tests for taint flows (including real false alarms that must stay silent), graph algorithms, SZZ, bug-fix detection, code signals, risk prediction and PR scoring.</p></div>
   </div>
 
-  <h2 id="rules">4 · Rule catalogue</h2>
+  <h2 id="rules">5 · Rule catalogue</h2>
   <p class="sub" id="ruleLead">Loading rules…</p>
   <div class="scroll"><table id="ruleTable"></table></div>
 
-  <h2 id="limits">5 · Limits, stated plainly</h2>
+  <h2 id="limits">6 · Limits, stated plainly</h2>
   <div class="note">
     <ul style="margin:0;padding-left:18px">
       <li>A risk score ranks files by how likely they are to need a fix. It never proves a bug exists. Proven problems are in the Issues tab.</li>
       <li>Bugs are detected from commit messages and labels. Projects that never write "fix" or use labels are under-counted.</li>
       <li>Without a token, GitHub allows 60 requests per hour, so only ~40 commits are analysed. A free read-only token raises this to 300.</li>
-      <li>Rules match patterns, and the parser removes matches in comments. Data-flow analysis (does user input really reach this query?) is out of scope, which is why those findings say "likely", not "certain".</li>
+      <li>Taint tracking follows data within one file and one level of calls into local functions. Flows through other files, class fields or callbacks are not followed, so a clean result is not a guarantee. A custom sanitizer it doesn't know can cause a false alarm: dismiss it.</li>
+      <li>SZZ can't trace a fix that only <i>adds</i> code (for example a missing check); those fixes are listed as untraced. Blame needs a GitHub token, because it is only in GitHub's GraphQL API.</li>
+      <li>The architecture map uses imports CodeCity can resolve (relative paths, Python packages). Imports through aliases or build tooling may be missed.</li>
       <li>"Called N times" is matched by function name across files. Two different functions with the same name are counted together.</li>
       <li>Ruby isn't parsed yet (its grammar needs a newer parser runtime), so Ruby uses the text-based checks.</li>
     </ul>
@@ -167,7 +177,7 @@
   let M = null; try { const r = await fetch('model.json'); if (r.ok) M = await r.json(); } catch { /* offline */ }
   const L = M?.loro;
   $('stats').innerHTML = stat(RULES.length, 'evidence rules') + stat('13', 'languages parsed (Tree-sitter)') +
-    (M ? stat(M.repos, 'repos the model learned from') + stat(L ? L.auc.toFixed(2) : '–', `AUC on unseen repos (baseline ${L ? L.baseAuc.toFixed(2) : '–'})`) + stat(`${L?.beatsBaseline ?? '–'}/${L?.repos ?? M.repos}`, 'repos where it beats the baseline') : '') + stat('209', 'automated tests');
+    (M ? stat(M.repos, 'repos the model learned from') + stat(L ? L.auc.toFixed(2) : '–', `AUC on unseen repos (baseline ${L ? L.baseAuc.toFixed(2) : '–'})`) + stat(`${L?.beatsBaseline ?? '–'}/${L?.repos ?? M.repos}`, 'repos where it beats the baseline') : '') + stat('302', 'automated tests');
   if (M) {
     $('modelLead').innerHTML = `Model trained ${esc(M.date)} on <b>${M.repos}</b> public repositories (${(M.commits || 0).toLocaleString()} commits${M.snapshots ? `, ${M.snapshots} history snapshots` : ''}). On repositories it never saw, it ranks files at AUC <b>${L.auc.toFixed(2)}</b>, against ${L.baseAuc.toFixed(2)} for “most edited files” (1.0 = perfect, 0.5 = coin flip).${M.eval?.clean100 ? ` With only 100 commits of history: ${M.eval.clean100.auc.toFixed(2)} vs ${M.eval.clean100.baseAuc.toFixed(2)}.` : ''}${M.eval?.conf300 ? ` Against confirmed bugs only (issues labelled “bug”): ${M.eval.conf300.auc.toFixed(2)} vs ${M.eval.conf300.baseAuc.toFixed(2)}.` : ''}`;
     if (M.labels?.rule) $('labelRule').textContent = M.labels.rule + (M.labels.confirmedRepos ? ` ${M.labels.confirmedRepos} of the training repos had bug labels.` : '');

@@ -21,7 +21,7 @@ held-out scores per repo, the full rule catalogue and the known limits.
 
 ## Proven issues (Issues tab): evidence, not guesses
 `scan.js` reads the actual contents of every text file in a Web Worker and reports only problems it can point at:
-**file + line + the code**, why it matters, how to fix it, and the CWE it maps to. 49 rules cover:
+**file + line + the code**, why it matters, how to fix it, and the CWE it maps to. 56 rules cover:
 - committed secrets (shown masked) and `.env`/key files;
 - merge-conflict markers;
 - SQL and command injection, `eval`, disabled TLS, weak randomness and hashes;
@@ -40,6 +40,34 @@ Code in JS, TS, TSX, Python, Java, Go, Rust, C, C++, C#, PHP, Kotlin and shell i
 - fewer false alarms: pattern matches the parser shows to be inside comments are dropped;
 - exact *complex / deeply nested / long function* findings.
 
+### Taint tracking (does user input really reach it?)
+`taint.js` runs on the Tree-sitter tree for JS/TS, Python, PHP, Java and Go. It follows untrusted input (request
+parameters, form fields, the URL) through assignments, destructuring, string building and one level of calls into
+local functions. It reports a finding only when that input reaches a dangerous call: SQL, shell, `eval`, file
+paths, HTML, server-side fetch or redirects. Sanitizers (`parseInt`, `shlex.quote`, `htmlspecialchars`, …) clear
+the taint. Each finding shows the full path, line by line, and replaces the plain pattern match on that path.
+Sources are classed as web, browser or local, so CLI scripts and browser `fetch` don't raise false alarms. It was
+checked against 19,000 files from the 94 training repositories, and the false alarms found there are now tests.
+
+## Architecture map (Explore tab)
+`arch.js` builds a graph from the imports read out of the code plus files that change together in git:
+- **import cycles**: Tarjan's strongly connected components, each with its shortest loop as evidence;
+- **real modules**: Louvain community detection, colour mode *Modules (architecture)*;
+- **modularity**: Newman's Q for the detected modules vs the folder layout ("folders don't match the wiring");
+- **possibly misplaced files**: files that live in one folder but are wired mostly to another.
+
+## Bug origin finder (SZZ)
+`szz.js` implements the refined SZZ algorithm. For a bug-fix commit, it takes the lines the fix changed or deleted
+(ignoring blank lines, comments, braces, tests and docs) and blames them on the commit before the fix, using
+GitHub's GraphQL blame (needs a token). The commits that wrote those lines are the likely origin.
+- **Inspector:** a *Where did this bug come from?* button on every bug-fix commit.
+- **Proof tab:** traces the last 12 fixes and reports:
+  - how long bugs lived;
+  - how large the commits that introduced them were, compared with typical commits;
+  - how many came from an earlier fix.
+
+  It never names people. Fixes that only add code can't be traced by SZZ and are listed as untraced.
+
 ## Proof tab: would it have predicted it?
 Pick a past date. CodeCity predicts with **only the history before it**, then shows which of its top-10 files
 really needed bug fixes afterwards, with commit links. It compares against random picks and against "most-edited
@@ -53,7 +81,8 @@ Paste a PR number. The risk level is built from measured factors, each with evid
 - forgotten co-change partners;
 - the author's experience with these files;
 - missing tests;
-- **proven issues on the exact lines the PR adds** (the PR's head code is scanned and matched to the diff).
+- **proven issues on the exact lines the PR adds** (the PR's head code is scanned and matched to the diff),
+  including traced input-to-sink flows where the PR adds any line on the path.
 
 ## Bug-risk prediction (trained, validated, explainable)
 A logistic regression on signals from git history (churn, size, authors, co-change partners, past fixes,
@@ -72,7 +101,9 @@ proven issues), z-scored within each repo.
 - **Receipts:** clicking a building shows each signal's contribution and links to the bug-fix commits.
 
 ## Tests
-`node test/rules.test.mjs` (159), `node test/model.test.mjs` (35), `node test/pr.test.mjs` (15).
+302 checks, all run by the GitHub Action before training:
+`node test/rules.test.mjs` (166), `node test/taint.test.mjs` (47), `node test/arch.test.mjs` (18),
+`node test/szz.test.mjs` (21), `node test/model.test.mjs` (35), `node test/pr.test.mjs` (15).
 
 ## History replay
 The timeline slider / ▶ button replays the sampled commits: files appear when they are added,
