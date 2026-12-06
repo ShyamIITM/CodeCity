@@ -23,6 +23,7 @@ jobs:
       - run: node test/pr.test.mjs
       - run: node test/taint.test.mjs
       - run: node test/arch.test.mjs
+      - run: node test/szz.test.mjs
       - name: Cache cloned training repos
         uses: actions/cache@v4
         with:

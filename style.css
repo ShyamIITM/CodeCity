@@ -315,3 +315,7 @@ h3 small.hint { text-transform: none; letter-spacing: 0; font-weight: 400; margi
 .lst.arch .loop { display: block; line-height: 1.6; }
 .lst.arch .btn.sm { margin-left: 6px; padding: 1px 8px; font-size: 11px; }
 #archSec .bad { color: var(--red); }
+/* bug origins */
+.origin .og { margin-top: 6px; padding: 6px 8px; border-left: 2px solid var(--amber, #d29922); background: #161b22; border-radius: 4px; }
+.origin .og small { display: block; margin-top: 2px; }
+.lst .btn.sm, .origin .btn.sm { padding: 1px 6px; font-size: 11px; margin-left: 4px; }

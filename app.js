@@ -3,6 +3,7 @@ import { OrbitControls } from './vendor/OrbitControls.js';
 import { predictRisk, isFix, describe, auc } from './risk.js';
 import { linkMetrics, isCode } from './codestats.js';
 import { architecture } from './arch.js';
+import { traceOrigin, summarize } from './szz.js';
 import { prRisk, addedLines } from './prrisk.js';
 import { astFindings, taintFindings, TAINT_SUPERSEDES, codePatternRule, scanPriority, scanRepo, parseManifests, checkVulnerabilities, ruleInfo, confidenceOf, cweUrl, SEV, langOf, isTestPath } from './scan.js';
 import { advice, onboarding, people, knowledgeLoss, changeImpact, analyseSource, resolveImport, reportMarkdown, GLOSSARY, isTest } from './insights.js';
@@ -917,9 +918,99 @@ function riskExplainHtml(f) {
   return `<div class="sub"><h3 title="${esc(GLOSSARY['Predicted bug risk'])}">Why the risk score is ${Math.round(f.risk * 100)}</h3>
     <p class="hint">Each bar is one measured fact about this file compared with the rest of this repo. Red pushes risk up, blue pulls it down.</p>
     ${parts.slice(0, 6).map((p) => `<div class="why-row"><span>${esc(describe(p.key, st))}</span><i style="width:${(Math.abs(p.c) / mx) * 90}px;background:${p.c > 0 ? 'var(--red)' : 'var(--blue)'}"></i></div>`).join('')}
-    ${fixes.length ? `<h3 style="margin-top:12px">Evidence: bug-fix commits on this file</h3><ul class="lst">${fixes.slice(0, 6).map((c) => `<li><a target="_blank" rel="noopener" href="https://github.com/${esc(state.data.name)}/commit/${esc(c.sha)}">${esc(c.msg)} ↗</a><small><code>${esc(c.sha)}</code> · ${esc(c.author)} · ${new Date(c.date).toISOString().slice(0, 10)}</small></li>`).join('')}</ul>` : ''}
+    ${fixes.length ? `<h3 style="margin-top:12px">Evidence: bug-fix commits on this file</h3><ul class="lst">${fixes.slice(0, 6).map((c) => `<li><a target="_blank" rel="noopener" href="https://github.com/${esc(state.data.name)}/commit/${esc(c.sha)}">${esc(c.msg)} ↗</a><small><code>${esc(c.sha)}</code> · ${esc(c.author)} · ${new Date(c.date).toISOString().slice(0, 10)} <button class="btn sm" data-origin="${esc(c.sha)}" title="Find the commit that introduced the lines this fix repaired (SZZ)">Where did this bug come from?</button></small><div class="origin" data-origin-out="${esc(c.sha)}">${originCache.has(c.sha) ? originHtml(originCache.get(c.sha)) : ''}</div></li>`).join('')}</ul>` : ''}
   </div>`;
 }
+
+// ---------------------------------------------------------------- bug origins (SZZ)
+// For a bug-fix commit: blame the lines it repaired on the commit before it -> the commits that wrote them.
+const originCache = new Map();
+const BLAME_Q = `query($owner:String!,$repo:String!,$ref:String!,$path:String!){repository(owner:$owner,name:$repo){object(expression:$ref){...on Commit{blame(path:$path){ranges{startingLine endingLine commit{oid committedDate messageHeadline additions deletions parents(first:2){totalCount}}}}}}}}`;
+function szzIO() {
+  const name = state.data.name, token = getToken();
+  if (name.startsWith('demo/')) return demoSZZ();
+  return {
+    getCommit: async (sha) => { const d = await gh(`/repos/${name}/commits/${sha}`, token);
+      return { sha: d.sha, date: Date.parse(d.commit.author.date), msg: d.commit.message.split('\n')[0], parents: (d.parents || []).map((p) => p.sha), files: d.files || [] }; },
+    blame: async (path, ref) => {
+      if (!token) throw new Error('needs a GitHub token');
+      const [owner, repo] = name.split('/');
+      const r = await fetch('https://api.github.com/graphql', { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ query: BLAME_Q, variables: { owner, repo, ref, path } }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.errors) throw new Error(j.errors?.[0]?.message || j.message || `GitHub ${r.status}`);
+      const ranges = j.data?.repository?.object?.blame?.ranges; if (!ranges) throw new Error('file not found at that commit');
+      return ranges.map((x) => ({ start: x.startingLine, end: x.endingLine, sha: x.commit.oid, date: Date.parse(x.commit.committedDate), msg: x.commit.messageHeadline, size: x.commit.additions + x.commit.deletions, merge: x.commit.parents.totalCount > 1 }));
+    },
+  };
+}
+/** Offline demo: synthetic diffs, blamed on the earlier demo commits that really touched the same file. */
+function demoSZZ() {
+  const cs = sortedCommits();
+  return {
+    getCommit: async (sha) => { const i = cs.findIndex((c) => c.sha === sha), c = cs[i];
+      return { sha, date: c.date, msg: c.msg, parents: i > 0 ? [cs[i - 1].sha] : [], files: c.files.filter((f) => isCode(f.path)).slice(0, 2).map((f) => ({ filename: f.path, status: 'modified', patch: '@@ -3,3 +3,3 @@\n-  if (value > limit) return cache[key];\n-  total = total + item.size;\n+  if (value >= limit) return cache.get(key);\n+  total += item.size ?? 0;\n   return total;' })) }; },
+    blame: async (path, ref) => { const at = cs.find((c) => c.sha === ref)?.date ?? Date.now();
+      const prev = cs.filter((c) => c.date <= at && c.files.some((f) => f.path === path));
+      const a = prev.at(-1), b = prev.at(-Math.min(3, prev.length)) || a; if (!a) throw new Error('no history');
+      const size = (c) => c.files.reduce((s2, f) => s2 + (f.ch || 0), 0);
+      return [{ start: 1, end: 3, sha: b.sha, date: b.date, msg: b.msg, size: size(b) }, { start: 4, end: 99, sha: a.sha, date: a.date, msg: a.msg, size: size(a) }]; },
+  };
+}
+const days = (d) => (d < 1 ? 'the same day' : d < 60 ? `${Math.round(d)} day${Math.round(d) === 1 ? '' : 's'} earlier` : d < 730 ? `${Math.round(d / 30)} months earlier` : `${(d / 365).toFixed(1)} years earlier`);
+const commitLink = (sha, text) => `<a target="_blank" rel="noopener" href="https://github.com/${esc(state.data.name)}/commit/${esc(sha)}">${text}</a>`;
+function originHtml(r) {
+  if (r.error) return `<p class="hint">${esc(r.error)}</p>`;
+  if (!r.origins.length) return `<p class="hint">Couldn't trace: ${esc(r.reason || 'no lines to blame')}.${r.files.some((f) => f.skipped) ? ' ' + esc(r.files.filter((f) => f.skipped).map((f) => `${f.path.split('/').pop()}: ${f.skipped}`).join('; ')) : ''}</p>`;
+  const o = r.origins[0];
+  return `<div class="og"><b>Most likely introduced by</b> ${commitLink(o.sha, `<code>${esc(o.sha.slice(0, 7))}</code> ${esc((o.msg || '').slice(0, 80))} ↗`)}
+    <small>${days(o.days)} · wrote ${o.lines} of the ${r.lines} line${r.lines === 1 ? '' : 's'} this fix repaired${o.size != null ? ` · that commit changed ${o.size} lines` : ''}</small>
+    ${o.sample.map((x) => `<code class="snip" title="${esc(x.path)}:${x.line} before the fix">${esc(x.text)}</code>`).join('')}
+    ${r.origins.length > 1 ? `<small>Also: ${r.origins.slice(1, 4).map((x) => `${commitLink(x.sha, `<code>${esc(x.sha.slice(0, 7))}</code>`)} (${x.lines} line${x.lines === 1 ? '' : 's'})`).join(', ')}</small>` : ''}</div>`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest?.('[data-origin]'); if (!b) return;
+  const sha = b.dataset.origin, out = document.querySelector(`[data-origin-out="${CSS.escape(sha)}"]`);
+  if (!state.data.name.startsWith('demo/') && !getToken()) { out.innerHTML = `<p class="hint">Tracing needs a GitHub token: line-by-line blame is only available in GitHub's GraphQL API, which requires sign-in. Click "Add token" (top right).</p>`; return; }
+  b.disabled = true; out.innerHTML = '<p class="hint">Blaming the repaired lines…</p>';
+  let r; try { r = await traceOrigin(sha, szzIO()); } catch (err) { r = { error: err.message || String(err) }; }
+  if (!r.error) originCache.set(sha, r);
+  out.innerHTML = originHtml(r); b.disabled = false;
+});
+// Repo-wide: trace the most recent bug fixes and summarise where bugs come from (never who).
+let szz = null;
+function szzHtml() {
+  const fixes = sortedCommits().filter(isFix).reverse(), N = Math.min(12, fixes.length), demo = state.data.name.startsWith('demo/');
+  const head = `<h3>Where do bugs come from?</h3><p class="hint">For each recent bug fix, CodeCity takes the lines it changed or deleted and asks git who last wrote them, on the commit just before the fix (the SZZ algorithm, refined: blank lines, comments, braces, tests and docs are ignored). That finds the change that most likely introduced the bug.</p>`;
+  if (!N) return `<section id="szzSec">${head}<p class="na-box">No bug-fix commits in the analysed history.</p></section>`;
+  if (!szz || szz.repo !== state.data.name) return `<section id="szzSec">${head}
+    ${!demo && !getToken() ? '<p class="na-box">Needs a GitHub token: blame is only in GitHub\'s GraphQL API. Click "Add token".</p>' : `<button id="szzRun" class="btn block">Trace the last ${N} bug fixes</button><p class="hint">${demo ? 'Demo: the diffs are synthetic; blame uses the demo history.' : `About ${N * 4} API requests.`}</p>`}</section>`;
+  if (szz.running) return `<section id="szzSec">${head}<p class="hint">Tracing fix ${szz.done} of ${szz.total}…</p></section>`;
+  const S = szz.summary, pct = (x) => (isNaN(x) ? '–' : Math.round(x * 100) + '%');
+  if (!S.traced) return `<section id="szzSec">${head}<p class="na-box">None of the ${S.fixes} fixes could be traced (they only added code, or blame failed).</p></section>`;
+  return `<section id="szzSec">${head}
+    <div class="proof-score">
+      <div><b>${days(S.medianDays).replace(' earlier', '')}</b><small>median time a bug lived before its fix</small></div>
+      <div class="${S.medianSize > S.baselineSize * 1.5 ? 'win' : ''}"><b>${isNaN(S.medianSize) ? '–' : S.medianSize}</b><small>lines changed by the median bug-introducing commit (typical commit here: ${isNaN(S.baselineSize) ? '–' : S.baselineSize})</small></div>
+      <div><b>${S.fixInduced}/${S.traced}</b><small>bugs introduced by an earlier fix</small></div>
+    </div>
+    <p class="hint">${S.traced} of ${S.fixes} fixes traced. ${pct(S.bigShare)} of the bug-introducing commits changed over 200 lines, vs ${pct(S.bigBaseline)} of all analysed commits. ${S.within30} bug${S.within30 === 1 ? '' : 's'} were fixed within a month; ${S.overYear} lived over a year. This looks at commits, sizes and time, never at people.</p>
+    <ul class="proof-list">${szz.traces.filter((t) => t.origins.length).map((t) => { const o = t.origins[0]; return `<li><div>${commitLink(t.fix.sha, esc(t.fix.msg.slice(0, 70)))}
+      <small>⟵ ${commitLink(o.sha, `<code>${esc(o.sha.slice(0, 7))}</code> ${esc((o.msg || '').slice(0, 60))}`)} · ${days(o.days)}${o.size != null ? ` · ${o.size} lines` : ''}</small>
+      ${o.sample[0] ? `<code class="snip">${esc(o.sample[0].text)}</code>` : ''}</div><span class="no" title="lines blamed">${o.lines}/${t.lines}</span></li>`; }).join('')}</ul>
+    ${S.untraced.length ? `<p class="hint">Not traced: ${S.untraced.map((u) => `${commitLink(u.sha, esc(u.msg.slice(0, 40)))} (${esc(u.reason || '')})`).join(' · ')}</p>` : ''}
+  </section>`;
+}
+document.addEventListener('click', async (e) => {
+  if (e.target.id !== 'szzRun') return;
+  const fixes = sortedCommits().filter(isFix).reverse().slice(0, 12), io = szzIO(), repo = state.data.name;
+  szz = { repo, running: true, done: 0, total: fixes.length, traces: [] }; showProof();
+  for (const c of fixes) {
+    if (state.data.name !== repo) return;
+    try { szz.traces.push(await traceOrigin(c.sha, io, { maxFiles: 4 })); } catch (err) { szz.traces.push({ fix: { sha: c.sha, msg: c.msg }, origins: [], files: [], lines: 0, reason: err.message || String(err) }); if (/limit/i.test(err.title || err.message)) break; }
+    szz.done++; if ($('tab-proof').classList.contains('on')) showProof();
+  }
+  szz.running = false; szz.summary = summarize(szz.traces, state.data.commits, isFix); showProof();
+});
 
 // ---------------------------------------------------------------- proof (time machine)
 // Rewind to a past date, predict with ONLY the history before it, then compare with what really happened after.
@@ -944,7 +1035,8 @@ function proofRun(cut) {
     random: (pos / rows.length) * N, auc: auc(rows.map((r) => r.p), y), churnAuc: auc(rows.map((r) => r.churn), y),
     missed: rows.filter((r) => r.fixes && !top.includes(r)).sort((a, b) => b.p - a.p) };
 }
-function showProof() {
+function showProof() { showProofMain(); $('tab-proof').insertAdjacentHTML('beforeend', szzHtml()); linkFiles($('tab-proof')); }
+function showProofMain() {
   const el = $('tab-proof'), cs = state.data.commits, n = cs.length, fixes = cs.filter(isFix).length;
   const head = `<h3>Proof: would CodeCity have predicted it?</h3>
     <p class="hint">We rewind to a past date, give the model <b>only the history before it</b>, and ask which files will need bug fixes. Then we check against what really happened afterwards. Nothing after the date is used to predict.</p>`;
