@@ -22,26 +22,26 @@
   "isCode"
  ],
  "w": [
-  0.117,
-  0.529,
-  0.055,
+  0.116,
+  0.526,
+  0.056,
   0.024,
   0.035,
-  0.114,
+  0.113,
   0.152,
   0.076,
-  0.215,
-  0.115,
-  -0.031,
-  0.154,
-  0.026,
-  0.07,
-  -0.006,
-  0.076,
-  0.071,
-  0.251
+  0.213,
+  0.107,
+  -0.034,
+  0.149,
+  0.021,
+  0.08,
+  -0.008,
+  0.068,
+  0.08,
+  0.249
  ],
- "b": -0.744,
+ "b": -0.746,
  "repos": 81,
  "snapshots": 910,
  "files": 564729,
@@ -57,13 +57,13 @@
    "baseAuc": 0.791,
    "p10": 0.449,
    "baseP10": 0.359,
-   "beatsBaseline": 75
+   "beatsBaseline": 74
   },
   "conf300": {
    "repos": 24,
    "auc": 0.89,
    "baseAuc": 0.83,
-   "p10": 0.262,
+   "p10": 0.258,
    "baseP10": 0.219,
    "beatsBaseline": 21
   },
@@ -71,21 +71,21 @@
    "repos": 79,
    "auc": 0.827,
    "baseAuc": 0.782,
-   "p10": 0.495,
+   "p10": 0.494,
    "baseP10": 0.475,
-   "beatsBaseline": 66
+   "beatsBaseline": 65
   },
   "clean100": {
    "repos": 81,
    "auc": 0.851,
    "baseAuc": 0.74,
-   "p10": 0.427,
+   "p10": 0.429,
    "baseP10": 0.342,
-   "beatsBaseline": 79
+   "beatsBaseline": 78
   },
   "conf100": {
    "repos": 24,
-   "auc": 0.872,
+   "auc": 0.873,
    "baseAuc": 0.783,
    "p10": 0.236,
    "baseP10": 0.203,
@@ -106,21 +106,21 @@
   "baseAuc": 0.791,
   "p10": 0.449,
   "baseP10": 0.359,
-  "beatsBaseline": 75,
+  "beatsBaseline": 74,
   "perRepo": [
    {
     "repo": "expressjs/express",
-    "auc": 0.847,
+    "auc": 0.846,
     "baseAuc": 0.792
    },
    {
     "repo": "tiangolo/fastapi",
-    "auc": 0.918,
+    "auc": 0.917,
     "baseAuc": 0.771
    },
    {
     "repo": "square/okhttp",
-    "auc": 0.753,
+    "auc": 0.748,
     "baseAuc": 0.71
    },
    {
@@ -130,22 +130,22 @@
    },
    {
     "repo": "immerjs/immer",
-    "auc": 0.865,
+    "auc": 0.864,
     "baseAuc": 0.843
    },
    {
     "repo": "celery/celery",
-    "auc": 0.882,
+    "auc": 0.881,
     "baseAuc": 0.793
    },
    {
     "repo": "gohugoio/hugo",
-    "auc": 0.889,
+    "auc": 0.888,
     "baseAuc": 0.795
    },
    {
     "repo": "ReactiveX/RxJava",
-    "auc": 0.744,
+    "auc": 0.735,
     "baseAuc": 0.625
    },
    {
@@ -155,7 +155,7 @@
    },
    {
     "repo": "axios/axios",
-    "auc": 0.821,
+    "auc": 0.822,
     "baseAuc": 0.771
    },
    {
@@ -165,7 +165,7 @@
    },
    {
     "repo": "google/gson",
-    "auc": 0.733,
+    "auc": 0.734,
     "baseAuc": 0.652
    },
    {
@@ -175,12 +175,12 @@
    },
    {
     "repo": "reduxjs/redux",
-    "auc": 0.844,
+    "auc": 0.843,
     "baseAuc": 0.805
    },
    {
     "repo": "scrapy/scrapy",
-    "auc": 0.828,
+    "auc": 0.827,
     "baseAuc": 0.818
    },
    {
@@ -190,7 +190,7 @@
    },
    {
     "repo": "Alamofire/Alamofire",
-    "auc": 0.877,
+    "auc": 0.878,
     "baseAuc": 0.796
    },
    {
@@ -210,7 +210,7 @@
    },
    {
     "repo": "mochajs/mocha",
-    "auc": 0.874,
+    "auc": 0.873,
     "baseAuc": 0.807
    },
    {
@@ -220,12 +220,12 @@
    },
    {
     "repo": "httpie/cli",
-    "auc": 0.726,
+    "auc": 0.728,
     "baseAuc": 0.737
    },
    {
     "repo": "etcd-io/etcd",
-    "auc": 0.833,
+    "auc": 0.834,
     "baseAuc": 0.668
    },
    {
@@ -235,7 +235,7 @@
    },
    {
     "repo": "sindresorhus/got",
-    "auc": 0.845,
+    "auc": 0.844,
     "baseAuc": 0.818
    },
    {
@@ -250,7 +250,7 @@
    },
    {
     "repo": "socketio/socket.io",
-    "auc": 0.844,
+    "auc": 0.845,
     "baseAuc": 0.836
    },
    {
@@ -260,7 +260,7 @@
    },
    {
     "repo": "ansible/ansible",
-    "auc": 0.876,
+    "auc": 0.877,
     "baseAuc": 0.796
    },
    {
@@ -270,12 +270,12 @@
    },
    {
     "repo": "sinatra/sinatra",
-    "auc": 0.838,
+    "auc": 0.839,
     "baseAuc": 0.825
    },
    {
     "repo": "lodash/lodash",
-    "auc": 0.866,
+    "auc": 0.87,
     "baseAuc": 0.85
    },
    {
@@ -285,22 +285,22 @@
    },
    {
     "repo": "laravel/framework",
-    "auc": 0.858,
+    "auc": 0.859,
     "baseAuc": 0.711
    },
    {
     "repo": "koajs/koa",
-    "auc": 0.68,
+    "auc": 0.681,
     "baseAuc": 0.642
    },
    {
     "repo": "d3/d3-scale",
-    "auc": 0.864,
+    "auc": 0.865,
     "baseAuc": 0.809
    },
    {
     "repo": "pypa/pip",
-    "auc": 0.885,
+    "auc": 0.886,
     "baseAuc": 0.815
    },
    {
@@ -310,12 +310,12 @@
    },
    {
     "repo": "composer/composer",
-    "auc": 0.876,
+    "auc": 0.879,
     "baseAuc": 0.801
    },
    {
     "repo": "moment/moment",
-    "auc": 0.65,
+    "auc": 0.649,
     "baseAuc": 0.623
    },
    {
@@ -325,17 +325,17 @@
    },
    {
     "repo": "guzzle/guzzle",
-    "auc": 0.834,
+    "auc": 0.837,
     "baseAuc": 0.828
    },
    {
     "repo": "fastify/fastify",
-    "auc": 0.836,
+    "auc": 0.837,
     "baseAuc": 0.783
    },
    {
     "repo": "Leaflet/Leaflet",
-    "auc": 0.933,
+    "auc": 0.934,
     "baseAuc": 0.858
    },
    {
@@ -355,12 +355,12 @@
    },
    {
     "repo": "vuejs/vuex",
-    "auc": 0.931,
+    "auc": 0.932,
     "baseAuc": 0.896
    },
    {
     "repo": "junegunn/fzf",
-    "auc": 0.866,
+    "auc": 0.867,
     "baseAuc": 0.843
    },
    {
@@ -430,7 +430,7 @@
    },
    {
     "repo": "curl/curl",
-    "auc": 0.95,
+    "auc": 0.951,
     "baseAuc": 0.836
    },
    {
@@ -440,7 +440,7 @@
    },
    {
     "repo": "serde-rs/json",
-    "auc": 0.833,
+    "auc": 0.834,
     "baseAuc": 0.836
    },
    {
@@ -465,17 +465,17 @@
    },
    {
     "repo": "google/guava",
-    "auc": 0.801,
+    "auc": 0.808,
     "baseAuc": 0.759
    },
    {
     "repo": "tmux/tmux",
-    "auc": 0.849,
+    "auc": 0.85,
     "baseAuc": 0.755
    },
    {
     "repo": "psf/requests",
-    "auc": 0.874,
+    "auc": 0.875,
     "baseAuc": 0.813
    },
    {
@@ -490,22 +490,22 @@
    },
    {
     "repo": "date-fns/date-fns",
-    "auc": 0.764,
+    "auc": 0.765,
     "baseAuc": 0.661
    },
    {
     "repo": "pytest-dev/pytest",
-    "auc": 0.941,
+    "auc": 0.94,
     "baseAuc": 0.847
    },
    {
     "repo": "cli/cli",
-    "auc": 0.793,
+    "auc": 0.794,
     "baseAuc": 0.668
    },
    {
     "repo": "square/retrofit",
-    "auc": 0.865,
+    "auc": 0.863,
     "baseAuc": 0.871
    },
    {
