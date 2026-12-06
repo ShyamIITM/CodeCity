@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['train/**', 'risk.js', 'codestats.js']
+    paths: ['train/**', 'src/core/risk.js', 'src/core/codestats.js']
   schedule:
     - cron: '17 3 1 * *'   # monthly
 permissions:
@@ -18,17 +18,12 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
-      - run: node test/rules.test.mjs
-      - run: node test/model.test.mjs
-      - run: node test/pr.test.mjs
-      - run: node test/taint.test.mjs
-      - run: node test/arch.test.mjs
-      - run: node test/szz.test.mjs
+      - run: npm test
       - name: Cache cloned training repos
         uses: actions/cache@v4
         with:
           path: train/.repos
-          key: train-repos-${{ hashFiles('train/repos.txt', 'train/train.mjs', 'codestats.js', 'risk.js', 'scan.js', 'insights.js') }}
+          key: train-repos-${{ hashFiles('train/repos.txt', 'train/train.mjs', 'src/core/codestats.js', 'src/core/risk.js', 'src/core/scan.js', 'src/core/insights.js') }}
           restore-keys: train-repos-
       - run: rm -f train/.repos/*.json   # snapshot caches may come from older feature code
       - name: Train (confirmed bug labels via GitHub issues)

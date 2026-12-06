@@ -1,6 +1,6 @@
 // Run: node test/rules.test.mjs
 // Every rule gets at least one file that MUST trigger it (with the exact line) and one that must NOT.
-import { scanFile, scanRepo, parseManifests, RULES, mask, codePatternRule, astFindings } from '../scan.js';
+import { scanFile, scanRepo, parseManifests, RULES, mask, codePatternRule, astFindings } from '../src/core/scan.js';
 
 let pass = 0, fail = 0;
 const has = (path, text, rule, line) => {

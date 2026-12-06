@@ -15,9 +15,9 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FEATURE_DEFS, fileStats, vector, zscore, predict, auc, precisionAt, isFix, isKeywordFix } from '../risk.js';
-import { fileMetrics, linkMetrics } from '../codestats.js';
-import { scanFile } from '../scan.js';
+import { FEATURE_DEFS, fileStats, vector, zscore, predict, auc, precisionAt, isFix, isKeywordFix } from '../src/core/risk.js';
+import { fileMetrics, linkMetrics } from '../src/core/codestats.js';
+import { scanFile } from '../src/core/scan.js';
 import { bugNumbers, isConfirmedFix } from './issues.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));

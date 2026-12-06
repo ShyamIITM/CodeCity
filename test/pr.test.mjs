@@ -1,5 +1,5 @@
 // PR risk tests.  node test/pr.test.mjs
-import { addedLines, prRisk } from '../prrisk.js';
+import { addedLines, prRisk } from '../src/core/prrisk.js';
 let pass = 0, fail = 0;
 const ok = (c, name) => { if (c) pass++; else { fail++; console.log('FAIL', name); } };
 

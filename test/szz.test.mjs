@@ -1,6 +1,6 @@
 // Run: node test/szz.test.mjs
-import { removedLines, meaningful, traceableFile, traceOrigin, summarize } from '../szz.js';
-import { isFix } from '../risk.js';
+import { removedLines, meaningful, traceableFile, traceOrigin, summarize } from '../src/core/szz.js';
+import { isFix } from '../src/core/risk.js';
 
 let pass = 0, fail = 0;
 const ok = (c, name, info) => { if (c) pass++; else { fail++; console.log('FAIL', name, info !== undefined ? JSON.stringify(info) : ''); } };

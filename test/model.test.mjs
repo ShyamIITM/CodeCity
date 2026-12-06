@@ -1,8 +1,8 @@
 // Tests for bug-fix detection, issue references, code signals and risk prediction.  node test/model.test.mjs
-import { isFix, isKeywordFix, predictRisk, zscore, FEATURE_DEFS, describe } from '../risk.js';
+import { isFix, isKeywordFix, predictRisk, zscore, FEATURE_DEFS, describe } from '../src/core/risk.js';
 import { refs, isConfirmedFix } from '../train/issues.mjs';
-import { fileMetrics, linkMetrics } from '../codestats.js';
-import { analyseSource } from '../insights.js';
+import { fileMetrics, linkMetrics } from '../src/core/codestats.js';
+import { analyseSource } from '../src/core/insights.js';
 let pass = 0, fail = 0;
 const ok = (c, name) => { if (c) pass++; else { fail++; console.log('FAIL', name); } };
 const C = (msg, files = ['src/a.js']) => ({ msg, files: files.map((path) => ({ path })) });

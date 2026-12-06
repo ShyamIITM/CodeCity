@@ -1,7 +1,7 @@
 // Code signals for the risk model, computed from file contents.
 // Shared by the browser (scan worker + app) and the offline trainer, so both measure files the same way.
-import { analyseSource, resolveImport } from './insights.js?v=5';
-import { isTestPath } from './scan.js?v=5';
+import { analyseSource, resolveImport } from './insights.js';
+import { isTestPath } from './scan.js';
 
 const CODE_EXT = /\.(js|jsx|mjs|cjs|ts|tsx|vue|svelte|py|java|kt|kts|scala|go|rs|c|h|cc|cpp|hpp|cxx|cs|php|rb|swift|m|mm|dart|lua|sh|bash|pl|r|ex|exs|erl|hs|clj|fs|ml)$/i;
 export const isCode = (p) => CODE_EXT.test(p);

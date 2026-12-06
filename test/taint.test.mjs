@@ -1,24 +1,12 @@
 // Run: node test/taint.test.mjs
 // Taint tracking on real Tree-sitter parses: untrusted input must be followed to the dangerous call,
 // and sanitised or constant data must NOT be reported.
-import { createRequire } from 'module';
-import { fileURLToPath } from 'url';
-import path from 'path';
-const require = createRequire(import.meta.url);
-const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const TreeSitter = require(path.join(ROOT, 'vendor/tree-sitter/tree-sitter.js'));
-const { analyse } = require(path.join(ROOT, 'taint.js'));
+import { CodeCityTaint, parse } from '../src/node/runtime.mjs';
 
-await TreeSitter.init();
-const langs = {};
 const LANG = { js: 'javascript', ts: 'typescript', py: 'python', php: 'php', java: 'java', go: 'go' };
 async function run(ext, code) {
-  const l = LANG[ext];
-  langs[l] ||= await TreeSitter.Language.load(path.join(ROOT, `vendor/tree-sitter/tree-sitter-${l}.wasm`));
-  const p = new TreeSitter(); p.setLanguage(langs[l]);
-  const tree = p.parse(code), out = analyse(tree, code);
-  tree.delete(); p.delete();
-  return out;
+  const tree = await parse(LANG[ext], code);
+  try { return CodeCityTaint.analyse(tree, code); } finally { tree.delete(); }
 }
 let pass = 0, fail = 0;
 async function has(ext, code, rule, line, minSteps = 2) {

@@ -2,8 +2,8 @@
 // The factors are the ones research on "just-in-time" defect prediction keeps finding:
 // change size, how spread out it is, the author's experience with the files, how bug-prone
 // the touched files have been, and forgotten co-changes. Plus proven issues on the lines the PR adds.
-import { isFix } from './risk.js?v=5';
-import { isTestPath } from './scan.js?v=5';
+import { isFix } from './risk.js';
+import { isTestPath } from './scan.js';
 
 const dirOf = (p) => p.split('/').slice(0, -1).join('/') || '(root)';
 const topOf = (p) => (p.includes('/') ? p.split('/')[0] : '(root)');

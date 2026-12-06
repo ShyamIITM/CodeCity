@@ -1,0 +1,15 @@
+{
+  "name": "codecity",
+  "version": "1.0.0",
+  "description": "See any GitHub repository as a 3D city, with proven issues, traced security flows, a validated bug-risk model and an architecture map. Runs in the browser; no server.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node test/run.mjs",
+    "serve": "python3 -m http.server 8080",
+    "scan": "node cli/codecity.mjs",
+    "train": "node --max-old-space-size=12000 train/train.mjs"
+  }
+}

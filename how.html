@@ -164,8 +164,8 @@
   <p style="margin-top:28px"><a class="cta" href="./">Open CodeCity →</a></p>
 </main>
 <script type="module">
-  import { RULES, cweUrl } from './scan.js';
-  import { FEATURE_DEFS } from './risk.js';
+  import { RULES, cweUrl } from './src/core/scan.js';
+  import { FEATURE_DEFS } from './src/core/risk.js';
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const langs = new Set(RULES.flatMap((r) => (Array.isArray(r.langs) ? r.langs : [])));

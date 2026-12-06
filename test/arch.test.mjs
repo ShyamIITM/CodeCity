@@ -1,5 +1,5 @@
 // Run: node test/arch.test.mjs
-import { scc, shortestCycle, louvain, modularity, architecture } from '../arch.js';
+import { scc, shortestCycle, louvain, modularity, architecture } from '../src/core/arch.js';
 
 let pass = 0, fail = 0;
 const ok = (c, name, info) => { if (c) pass++; else { fail++; console.log('FAIL', name, info !== undefined ? JSON.stringify(info) : ''); } };

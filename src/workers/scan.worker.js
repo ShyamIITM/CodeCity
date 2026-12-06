@@ -1,6 +1,6 @@
 // Runs the rule engine + code metrics off the main thread so the 3D city stays smooth while large repos are scanned.
-import { scanFile } from './scan.js?v=5';
-import { fileMetrics } from './codestats.js?v=5';
+import { scanFile } from '../core/scan.js';
+import { fileMetrics } from '../core/codestats.js';
 
 self.onmessage = (e) => {
   const { id, path, text } = e.data;
