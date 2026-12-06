@@ -75,14 +75,17 @@ const sinkName = (x) => (x.flow?.at(-1)?.note.match(/(\w+)\(\)\s*$/) || [])[1] |
 export function findCall(line, names) {
   const re = new RegExp(`\\b(${names.join('|')})\\s*\\(`, 'g'); let m;
   while ((m = re.exec(line))) {
-    const open = m.index + m[0].length - 1; let depth = 0, q = null, i = open;
+    const open = m.index + m[0].length - 1; let depth = 0, q = null, i = open, firstComma = -1;
     for (; i < line.length; i++) {
       const ch = line[i];
       if (q) { if (ch === '\\') { i++; continue; } if (ch === q) q = null; continue; }
       if (ch === '"' || ch === "'" || ch === '`') { q = ch; continue; }
-      if (ch === '(') depth++; else if (ch === ')' && --depth === 0) break;
+      if (ch === ',' && depth === 1 && firstComma < 0) firstComma = i;
+      if (ch === '(' || ch === '[' || ch === '{') depth++; else if ((ch === ')' || ch === ']' || ch === '}') && --depth === 0) break;
     }
     if (depth === 0 && i < line.length) return { name: m[1], start: m.index, open, close: i, args: splitArgs(line.slice(open + 1, i)) };
+    // the call continues on the next lines (e.g. a callback): usable only up to its first argument
+    if (firstComma > 0) return { name: m[1], start: m.index, open, close: -1, firstComma, args: [line.slice(open + 1, firstComma).trim()] };
   }
   return null;
 }
@@ -153,18 +156,22 @@ function commandArgs(expr, lang) {
   else if (lang === 'py' && /^[fF]["']/.test(t)) pieces = t.slice(2, -1).split(/(\{[^}]+\})/).map((p) => (p.startsWith('{') ? { v: p.slice(1, -1).trim() } : { s: p }));
   else pieces = splitConcat(t, lang === 'php' ? '.' : '+').map((p) => (isStr(p) ? { s: unq(p) } : { v: p }));
   if (!pieces.some((p) => p.v)) return null;
-  const words = [];
-  let glue = false;
+  // split into shell words; a word can mix text and values ('/backups/' + name + '.tgz' is one argument)
+  const words = []; let cur = null;
   for (const p of pieces) {
-    if (p.s != null) {
-      if (/[|;&<>$`]/.test(p.s)) return null; // pipes and redirects need a real shell: no mechanical fix
-      const ws = p.s.split(/\s+/);
-      ws.forEach((w, i) => { if (!w) return; if (i === 0 && glue && !/^\s/.test(p.s)) return void (words[words.length - 1] = null); words.push(JSON.stringify(w)); });
-      glue = !/\s$/.test(p.s) && p.s !== '';
-    } else { if (glue) return null; words.push(p.v); glue = false; }
+    if (p.v) { (cur ||= []).push(p); continue; }
+    if (/[|;&<>$`*?~]/.test(p.s)) return null; // pipes, redirects and globs need a real shell: no mechanical fix
+    const segs = p.s.split(/(\s+)/);
+    for (const sg of segs) {
+      if (/^\s+$/.test(sg)) { if (cur) words.push(cur); cur = null; }
+      else if (sg) (cur ||= []).push({ s: sg });
+    }
   }
-  if (words.includes(null) || words.length < 2) return null;
-  return words;
+  if (cur) words.push(cur);
+  if (words.length < 2) return null;
+  const join = lang === 'php' ? ' . ' : ' + ';
+  return words.map((w) => (w.every((x) => x.s != null) ? JSON.stringify(w.map((x) => x.s).join(''))
+    : w.length === 1 ? w[0].v : w.map((x) => (x.s != null ? JSON.stringify(x.s) : lang === 'py' ? `str(${x.v})` : x.v)).join(join)));
 }
 
 function fixCommand(x, lang) {
@@ -172,8 +179,9 @@ function fixCommand(x, lang) {
   let c;
   if (lang === 'js' && (c = findCall(line, ['execSync', 'exec']))) {
     const w = commandArgs(c.args[0], lang); if (!w) return null;
-    const fn = c.name === 'exec' ? 'execFile' : 'execFileSync';
-    return { title: 'Run the program directly, without a shell', before: [line], after: [replaceCall(line, c, `${fn}(${[w[0], `[${w.slice(1).join(', ')}]`, ...c.args.slice(1)].join(', ')})`)],
+    const fn = c.name === 'exec' ? 'execFile' : 'execFileSync', head = `${fn}(${w[0]}, [${w.slice(1).join(', ')}]`;
+    const after = c.close < 0 ? line.slice(0, c.start) + head + line.slice(c.firstComma) : replaceCall(line, c, `${[head, ...c.args.slice(1)].join(', ')})`);
+    return { title: 'Run the program directly, without a shell', before: [line], after: [after],
       note: `Import ${fn} from 'child_process'. Arguments in an array are passed as-is, so ; | $( ) in user input can't start other commands.` };
   }
   if (lang === 'py' && (c = findCall(line, ['system', 'popen'])) && /\bos\.\s*$/.test(line.slice(0, c.start))) {

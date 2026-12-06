@@ -2,11 +2,10 @@
 import { auc, isFix, predictRisk } from '../core/risk.js';
 import { getToken } from '../data/token.js';
 import { setFocus } from './city.js';
-import { $, DAY, esc, sortedCommits } from './dom.js';
-import { szzHtml } from './origins.js';
+import { $, DAY, esc, linkFiles, sortedCommits } from './dom.js';
+import { icon } from './icons.js';
 import { PRETRAINED } from './scan.js';
 import { ctx } from './state.js';
-import { linkFiles } from './inspector.js';
 
 // Rewind to a past date, predict with ONLY the history before it, then compare with what really happened after.
 export const PROOF_COL = { hit: '#3fb950', miss: '#6e7681', missed: '#d29922' };
@@ -28,11 +27,11 @@ export function proofRun(cut) {
     random: (pos / rows.length) * N, auc: auc(rows.map((r) => r.p), y), churnAuc: auc(rows.map((r) => r.churn), y),
     missed: rows.filter((r) => r.fixes && !top.includes(r)).sort((a, b) => b.p - a.p) };
 }
-export function showProof() { showProofMain(); $('tab-proof').insertAdjacentHTML('beforeend', szzHtml()); linkFiles($('tab-proof')); }
+export function showProof() { showProofMain(); linkFiles($('proofBox')); }
 export function showProofMain() {
-  const el = $('tab-proof'), cs = ctx.state.data.commits, n = cs.length, fixes = cs.filter(isFix).length;
-  const head = `<h3>Proof: would CodeCity have predicted it?</h3>
-    <p class="hint">We rewind to a past date, give the model <b>only the history before it</b>, and ask which files will need bug fixes. Then we check against what really happened afterwards. Nothing after the date is used to predict.</p>`;
+  const el = $('proofBox'), cs = ctx.state.data.commits, n = cs.length, fixes = cs.filter(isFix).length;
+  const head = `<h3>${icon('check')}Proof: would CodeCity have predicted it?</h3>
+    <p class="hint">Rewind to a past date. The model sees <b>only the history before it</b> and picks the files most likely to need bug fixes; then we check what really happened afterwards.</p>`;
   if (n < 30 || fixes < 4) {
     el.innerHTML = `<section>${head}<p class="na-box">This needs at least 30 commits and a few bug-fix commits in the analysed history (found ${n} commit${n === 1 ? '' : 's'}, ${fixes} bug fix${fixes === 1 ? '' : 'es'}). ${getToken() ? '' : 'Add a token to analyse up to 300 commits.'}</p></section>`;
     return;
@@ -55,7 +54,7 @@ export function showProofMain() {
       <div><b>${R.random.toFixed(1)}/${R.N}</b><small>expected picking files at random</small></div>
       <div><b>${R.churnHits}/${R.N}</b><small>picking the ${R.N} most-edited files</small></div>
     </div>
-    <p class="hint">Across all ${R.rows.length} files: ranking quality (AUC) <b>${isNaN(R.auc) ? '–' : R.auc.toFixed(2)}</b> vs ${isNaN(R.churnAuc) ? '–' : R.churnAuc.toFixed(2)} for “most edited”. ${R.pos} file${R.pos === 1 ? '' : 's'} actually got bug fixes after ${when}.</p>
+    <p class="hint">Across all ${R.rows.length} files: ranking accuracy <b>${isNaN(R.auc) ? '–' : R.auc.toFixed(2)}</b> vs ${isNaN(R.churnAuc) ? '–' : R.churnAuc.toFixed(2)} for “most edited”. ${R.pos} file${R.pos === 1 ? '' : 's'} actually got bug fixes after ${when}.</p>
     <div class="proof-key"><span><i style="background:${PROOF_COL.hit}"></i>predicted &amp; broke</span><span><i style="background:${PROOF_COL.miss}"></i>predicted, stayed fine</span><span><i style="background:${PROOF_COL.missed}"></i>broke, not in top ${R.N}</span></div>
     <button id="proofShow" class="btn block">Show on the city</button></section>
     <section><h3>CodeCity's top ${R.N} as of ${when}</h3><ul class="proof-list">${R.top.map((r, i) => `<li><span class="rk">${i + 1}</span><div><span class="f" data-p="${esc(r.path)}">${esc(r.path)}</span>

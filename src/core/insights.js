@@ -10,18 +10,20 @@ const stem = (p) => base(p).replace(/\.(test|spec)(?=\.)/i, '').replace(/^test_|
 
 // ------------------------------------------------------------------ glossary
 export const GLOSSARY = {
-  'modularity': 'Newman modularity Q (0–1): how much more of the wiring stays inside each group than chance would give. Above ~0.3 means clear modules. If the real groups score much higher than the folders, the folders don\'t reflect how the code actually depends on itself.',
-  'Churn': 'How many commits touched the file. Files that change a lot are where the action — and the bugs — usually are.',
+  'Module clarity': 'How clearly the code splits into separate parts, from 0 to 1 (technically: Newman modularity Q). It measures how much more of the wiring stays inside each group than chance would give. Above ~0.3 means clear modules. If the groups CodeCity finds score much higher than the folders, the folders don\'t reflect how the code really depends on itself.',
+  'Churn': 'How many commits touched the file. Files that change a lot are where the action, and the bugs, usually are.',
   'Est. LOC': 'Estimated lines of code (file size ÷ 40 bytes). Building height by default.',
-  'Hotspot': 'High churn × large size. Big files that keep changing are the most expensive code to maintain; refactoring them pays off most.',
-  'Predicted bug risk': 'Output of a logistic-regression model trained on this repo\'s own history to predict which files will need bug fixes next.',
-  'AUC': 'How well the model ranks risky files above safe ones on history it never saw. 0.5 = coin flip, 0.7+ = useful, 1.0 = perfect.',
+  'Hotspot': 'Changes often × large. Big files that keep changing are the most expensive code to maintain; improving them pays off most.',
+  'Predicted bug risk': 'The chance this file needs a bug fix soon, from a model trained on the history of 70+ public projects and checked on projects it never saw.',
+  'Ranking accuracy': 'How often the model ranks a file that later needed a bug fix above one that didn\'t, on history it never saw (technically: ROC AUC). 0.5 = coin flip, 0.7+ = useful, 1.0 = perfect.',
+  'Hits in top 10': 'Of the 10 files the model ranked riskiest, how many really needed a bug fix afterwards (technically: precision at 10).',
   'Bus factor': 'Fewest people who together made more than half the changes to a file. 1 means one person leaving takes the knowledge with them.',
   'Coupling': 'Two files that are repeatedly changed in the same commit. Often a hidden dependency: change one, remember the other.',
-  'Blast radius': 'Files likely to be affected when you change a file: its co-change partners and the files that import it.',
-  'Bug-fix commit': 'A commit whose message mentions fix, bug, crash, error, regression, leak, etc.',
+  'Blast radius': 'Files likely to be affected when you change a file: the files that usually change with it and the files that import it.',
+  'Bug-fix commit': 'A commit whose message mentions fix, bug, crash, error, regression, leak, etc. (typo, docs and lint fixes are not counted).',
   'Age': 'Time since the file last changed. Old + untouched is usually stable (or abandoned); recent means active.',
-  'Cyclomatic complexity': 'Roughly: 1 + number of decision points (if, for, while, case, &&, ||, ?). Above ~10 per function gets hard to test.',
+  'Cyclomatic complexity': 'Roughly: 1 + the number of decisions (if, for, while, case, &&, ||, ?). Above ~15 per function is hard to test fully.',
+  'Traced flow': 'A path CodeCity followed through the code: untrusted input (a web request, the URL) is copied step by step until it reaches a dangerous call (a SQL query, a shell command, HTML). This is called taint tracking.',
 };
 
 // ------------------------------------------------------------------ per-file advice

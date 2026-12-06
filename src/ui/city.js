@@ -2,7 +2,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/OrbitControls.js';
 import { $, DAY, esc } from './dom.js';
-import { select } from './inspector.js';
+import { emit } from './bus.js';
+import { icon } from './icons.js';
 import { buildTree, layout } from './layout.js';
 import { ctx } from './state.js';
 
@@ -208,7 +209,7 @@ export let downAt = null;
 renderer.domElement.addEventListener('pointerdown', (e) => (downAt = [e.clientX, e.clientY]));
 renderer.domElement.addEventListener('pointerup', (e) => {
   if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
-  select(pick(e));
+  emit('select', pick(e));
 });
 // history replay
 export let playing = false, playTimer = 0;
@@ -218,13 +219,13 @@ export function setupTimeline() {
 }
 export function updateTimeLabel() {
   const tl = ctx.state.analysis.timeline, T = timeIdx(), c = tl[T];
-  $('timeLabel').textContent = !c ? 'No commits' : T >= tl.length - 1 ? `Now · ${tl.length} commits · drag or ▶ to replay`
+  $('timeLabel').textContent = !c ? 'No commits' : T >= tl.length - 1 ? `Now · ${tl.length} commits · drag or press play to replay`
     : `${new Date(c.date).toISOString().slice(0, 10)} · ${c.sha} ${c.author}: ${c.msg}`;
 }
 $('time').oninput = () => { updateTimeLabel(); restyle(); };
 $('play').onclick = () => {
   if (!ctx.state) return;
-  playing = !playing; $('play').textContent = playing ? '❚❚' : '▶';
+  playing = !playing; $('play').innerHTML = icon(playing ? 'pause' : 'play');
   clearInterval(playTimer); if (!playing) { restyle(); return; }
   const r = $('time'); if (+r.value >= +r.max) r.value = 0;
   const step = Math.max(1, Math.round(+r.max / 300));

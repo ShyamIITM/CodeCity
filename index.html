@@ -3,15 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>CodeCity — Git Forensics</title>
+<title>CodeCity: see a codebase, fix what matters first</title>
+<meta name="description" content="Turn any GitHub repository into a 3D city, with proven issues, traced security flows, suggested fixes and a validated bug-risk model. Runs in your browser.">
 <link rel="stylesheet" href="style.css">
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
 <body>
 <header id="top">
   <div class="brand">
-    <div class="logo">▦</div>
-    <div><h1>Code<span>City</span></h1><small>Git forensics for any repo <b class="ver" title="Build version: if you don't see v5, press Ctrl+Shift+R">v5 · deep analysis</b></small></div>
+    <div class="logo"><i data-icon="logo"></i></div>
+    <div><h1>Code<span>City</span></h1><small>See any repository. Fix what matters first.</small></div>
   </div>
 
   <form id="form" class="repo-bar">
@@ -22,7 +23,16 @@
   </form>
 
   <div class="top-right">
-    <a class="btn howlink" href="how.html" title="Architecture, the trained model, how results are proven">How it works</a>
+    <details id="exportMenu" class="menu">
+      <summary class="btn" title="Download or copy the results"><i data-icon="export"></i>Export</summary>
+      <div class="pop list">
+        <button type="button" data-export="md"><i data-icon="file"></i><span><b>Report</b><small>Markdown summary for an issue or wiki</small></span></button>
+        <button type="button" data-export="plan"><i data-icon="plan"></i><span><b>Action plan</b><small>Copy as a GitHub checklist</small></span></button>
+        <button type="button" data-export="sarif"><i data-icon="shield"></i><span><b>SARIF</b><small>For GitHub code scanning and IDEs</small></span></button>
+        <button type="button" data-export="json"><i data-icon="code"></i><span><b>JSON</b><small>All findings, fixes and scores</small></span></button>
+      </div>
+    </details>
+    <a class="btn howlink" href="how.html" title="How CodeCity works and how its results are checked"><i data-icon="book"></i>How it works</a>
     <select id="examples" class="btn" aria-label="Examples">
       <option value="">Examples…</option>
       <option value="facebook/react|packages">React (packages/)</option>
@@ -32,7 +42,7 @@
       <option value="demo">Offline demo</option>
     </select>
     <details id="settings">
-      <summary class="btn" id="settingsBtn" title="GitHub token (needed for private repos)"><span class="key">🔑</span><span id="tokenLabel">Add token</span></summary>
+      <summary class="btn" id="settingsBtn" title="GitHub token (needed for private repos)"><i data-icon="key"></i><span id="tokenLabel">Add token</span></summary>
       <div class="pop">
         <label class="lbl">GitHub token</label>
         <input id="token" type="password" placeholder="github_pat_… or ghp_…" autocomplete="off" spellcheck="false">
@@ -53,17 +63,17 @@
 <main>
   <div id="view">
     <div id="toolbar" class="glass">
-      <div class="search"><span>⌕</span><input id="search" placeholder="Find a file…" list="filelist" spellcheck="false"></div>
+      <div class="search"><i data-icon="search"></i><input id="search" placeholder="Find a file…" list="filelist" spellcheck="false"></div>
       <datalist id="filelist"></datalist>
       <label class="field"><span>Colour</span>
         <select id="colorBy">
           <option value="issues">Proven issues</option>
-          <option value="risk">Bug risk (ML)</option>
+          <option value="risk">Bug risk</option>
           <option value="hotspot">Hotspots</option>
           <option value="churn">Churn</option>
           <option value="age">Age</option>
-          <option value="owners">Bus factor</option>
-          <option value="module">Modules (architecture)</option>
+          <option value="owners">Knowledge spread</option>
+          <option value="module">Modules</option>
         </select>
       </label>
       <label class="field"><span>Height</span>
@@ -103,7 +113,7 @@
     </div>
 
     <div id="timebar" class="glass">
-      <button id="play" class="btn icon" title="Replay history">▶</button>
+      <button id="play" class="btn icon" title="Replay history"><i data-icon="play"></i></button>
       <input id="time" type="range" min="0" max="0" value="0">
       <span id="timeLabel">History</span>
     </div>
@@ -111,56 +121,51 @@
 
   <aside id="panel">
     <nav id="tabs">
-      <button data-tab="city" class="on"><b>◎</b>Explore</button>
-      <button data-tab="issues"><b>⚠</b>Issues<span class="badge" hidden></span></button>
-      <button data-tab="start" title="Start here: guide for newcomers"><b>⚑</b>Start</button>
-      <button data-tab="proof"><b>✓</b>Proof</button>
-      <button data-tab="pr"><b>⇄</b>Review</button>
-      <button data-tab="people"><b>☺</b>People</button>
-      <button data-tab="report"><b>☰</b>Report</button>
+      <button data-tab="overview" class="on"><i data-icon="overview"></i>Overview</button>
+      <button data-tab="issues"><i data-icon="issues"></i>Issues<span class="badge" hidden></span></button>
+      <button data-tab="risk"><i data-icon="risk"></i>Risk</button>
+      <button data-tab="review"><i data-icon="review"></i>Review</button>
+      <button data-tab="team"><i data-icon="team"></i>Team</button>
     </nav>
 
-    <div class="tab on" id="tab-city">
-      <section id="inspector"></section>
-      <section id="deepSec"></section>
-      <section id="stats"></section>
-      <section id="model"></section>
-      <section id="hotlist"></section>
-      <section id="archSec"></section>
+    <div class="tab on" id="tab-overview">
+      <section id="inspector" hidden></section>
+      <div id="overviewBody">
+        <section id="planSec"></section>
+        <section id="deepSec"></section>
+        <section id="stats"></section>
+        <section id="archSec"></section>
+        <section id="newSec"></section>
+      </div>
     </div>
 
     <div class="tab" id="tab-issues"></div>
-    <div class="tab" id="tab-start"></div>
 
-    <div class="tab" id="tab-proof"></div>
+    <div class="tab" id="tab-risk">
+      <section id="model"></section>
+      <section id="hotlist"></section>
+      <div id="proofBox"></div>
+      <div id="originsBox"></div>
+    </div>
 
-    <div class="tab" id="tab-pr">
+    <div class="tab" id="tab-review">
       <section>
         <h3>Review a change before merging</h3>
-        <p class="hint">Paste a pull-request number or URL from this repo, <b>or</b> the file paths you plan to change (one per line).</p>
-        <textarea id="prInput" rows="4" placeholder="1234&#10;— or —&#10;src/core/file0.ts&#10;src/net/file1.ts"></textarea>
-        <button id="prGo" class="btn primary block">Analyse impact</button>
+        <p class="hint">Paste a pull-request number or link from this repository, or the paths of the files you plan to change (one per line).</p>
+        <textarea id="prInput" rows="4" placeholder="1234&#10;or&#10;src/api/orders.ts&#10;src/db/client.ts"></textarea>
+        <button id="prGo" class="btn primary block">Check this change</button>
       </section>
       <section id="prOut"></section>
     </div>
 
-    <div class="tab" id="tab-people"></div>
-
-    <div class="tab" id="tab-report">
-      <section>
-        <h3>Code health report</h3>
-        <p class="hint">A Markdown summary to paste into a GitHub issue, wiki or team doc.</p>
-        <div class="grid2"><button id="dlReport" class="btn primary">Download .md</button><button id="cpReport" class="btn">Copy</button></div>
-      </section>
-      <section><pre id="reportPre"></pre></section>
-    </div>
+    <div class="tab" id="tab-team"></div>
   </aside>
 </main>
 
 <div id="tip"></div>
 <div id="modal" hidden>
   <div class="box">
-    <div class="mhead"><b id="mTitle"></b><span id="mLinks"></span><button id="mClose" class="btn icon">✕</button></div>
+    <div class="mhead"><b id="mTitle"></b><span id="mLinks"></span><button id="mClose" class="btn icon" title="Close (Esc)"><i data-icon="close"></i></button></div>
     <div id="mStats"></div>
     <div class="mbody"><pre id="mCode"></pre></div>
   </div>

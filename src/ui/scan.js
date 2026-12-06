@@ -6,14 +6,11 @@ import { SEV, checkVulnerabilities, isTestPath, parseManifests, scanPriority } f
 import { demoText } from '../data/demo.js';
 import { pool } from '../data/github.js';
 import { getToken } from '../data/token.js';
+import { MANIFEST, mergeFile, pathFindings, parseIgnore, fileIgnored, findingIgnored } from '../core/pipeline.js';
+import { emit } from './bus.js';
 import { restyle } from './city.js';
 import { status } from './dom.js';
-import { showReport } from './export.js';
-import { refreshInspectorIssues, select } from './inspector.js';
-import { showIssues } from './issues.js';
-import { showArch, showDeep, showModel } from './overview.js';
 import { ctx, VERSION } from './state.js';
-import { MANIFEST, mergeFile, pathFindings } from '../core/pipeline.js';
 
 export let PRETRAINED = null;
 export const pretrainedReady = fetch('model.json').then((r) => (r.ok ? r.json() : null)).then((j) => (PRETRAINED = j && Array.isArray(j.w) ? j : null)).catch(() => null);
@@ -61,11 +58,16 @@ export async function fetchText(path, size) {
 }
 export async function startScan() {
   const run = ++ctx.scanRun, data = ctx.state.data;
-  const cands = data.files.map((f) => ({ f, p: scanPriority(f.path, f.size) })).filter((x) => x.p >= 0).sort((x, y) => y.p - x.p);
+  // .codecityignore (same format as for the command line): skip paths, or hide some rules there
+  let ignore = [];
+  const ig = data.files.find((f) => f.path === (data.prefix ? data.prefix.replace(/\/?$/, '/') : '') + '.codecityignore');
+  if (ig) { try { ignore = parseIgnore(await fetchText(ig.path, ig.size)); } catch { /* unreadable: scan everything */ } }
+  if (run !== ctx.scanRun) return;
+  const cands = data.files.map((f) => ({ f, p: scanPriority(f.path, f.size) })).filter((x) => x.p >= 0 && !fileIgnored(ignore, x.f.path)).sort((x, y) => y.p - x.p);
   const limit = data.private && !getToken() ? 0 : 2500;
   const todo = cands.slice(0, limit);
-  const sc = ctx.state.scan = { run, total: todo.length, done: false, scanned: 0, failed: 0, skipped: cands.length - todo.length, findings: [], metrics: new Map(), ast: new Map(), commentDropped: 0, traced: 0, deps: { status: 'pending' } };
-  sc.findings.push(...pathFindings(data.allPaths || data.files.map((x) => x.path))); // path-only and repo-level checks
+  const sc = ctx.state.scan = { run, total: todo.length, done: false, scanned: 0, failed: 0, skipped: cands.length - todo.length, findings: [], metrics: new Map(), ast: new Map(), commentDropped: 0, traced: 0, suppressed: 0, ignoredFiles: data.files.filter((f) => fileIgnored(ignore, f.path)).length, deps: { status: 'pending' } };
+  sc.findings.push(...pathFindings(data.allPaths || data.files.map((x) => x.path)).filter((x) => !findingIgnored(ignore, x))); // path-only and repo-level checks
   updateScanUI();
   const manifests = [];
   let lastUi = 0;
@@ -79,8 +81,9 @@ export async function startScan() {
       if (res.metrics) sc.metrics.set(f.path, res.metrics);
       if (ast) sc.ast.set(f.path, { lang: ast.lang, functions: ast.functions, calls: ast.calls });
       const m = mergeFile(f.path, text, res.findings, ast);
-      sc.commentDropped += m.commentDropped; sc.traced += m.traced;
-      sc.findings.push(...m.findings);
+      const kept = m.findings.filter((x) => !findingIgnored(ignore, x));
+      sc.commentDropped += m.commentDropped; sc.traced += m.traced; sc.suppressed += m.suppressed + m.findings.length - kept.length;
+      sc.findings.push(...kept);
     } catch { sc.failed++; }
     sc.scanned++;
     if (performance.now() - lastUi > 400) { lastUi = performance.now(); applyFindings(); updateScanUI(); }
@@ -98,7 +101,7 @@ export async function startScan() {
   } else if (deps.length) sc.deps = { status: 'demo', count: deps.length };
   if (run !== ctx.scanRun) return;
   sc.done = true;
-  applyFindings(); updateScanUI(); showReport(); showDeep();
+  applyFindings(); emit('scan:done');
   status(`Scan complete: ${countBy(visibleFindings()).total} proven issue${countBy(visibleFindings()).total === 1 ? '' : 's'} in ${sc.scanned} files`, false, true);
 }
 /** Name-based call graph across every parsed file: name -> {calls, files}. */
@@ -113,15 +116,15 @@ export function buildCallIndex(sc) {
 export function recomputeRisk(sc) {
   const data = ctx.state.data, a = ctx.state.analysis;
   const code = linkMetrics(sc.metrics, data.files.map((f) => f.path));
+  sc.code = code;
   const model = predictRisk(data.files, data.commits, PRETRAINED, code);
   model.codeRead = sc.metrics.size; model.codeTotal = [...code.values()].filter((c) => c.code).length;
   a.model = model;
   for (const f of a.files) f.risk = model.ok ? model.risk.get(f.path) ?? null : null;
   const deps = new Map(); for (const [p, c] of code) if (c.deps) deps.set(p, c.deps);
   a.arch = architecture({ paths: data.files.map((f) => f.path), deps, pairs: a.pairs, include: (p) => isCode(p) && !isTestPath(p) });
-  showArch(); showDeep();
-  restyle(); showModel();
-  if (ctx.selected >= 0) select(ctx.selected, false);
+  restyle(); emit('risk');
+  if (ctx.selected >= 0) emit('select', ctx.selected, false);
 }
 export const dismissKey = () => 'cc:dismiss:' + ctx.state.data.name;
 export const dismissed = () => new Set(JSON.parse(localStorage.getItem(dismissKey()) || '[]'));
@@ -144,6 +147,6 @@ export function applyFindings() {
   // mark scanned files without findings as clean
   if (sc.done) for (const f of a.files) if (!f.issues && scanPriority(f.path, f.size) >= 0) f.issues = { high: 0, medium: 0, low: 0, info: 0, list: [], max: 'none' };
   restyle();
-  if (ctx.selected >= 0) refreshInspectorIssues();
+  emit('findings');
 }
-export function updateScanUI() { showIssues(); }
+export function updateScanUI() { emit('scan:progress'); }

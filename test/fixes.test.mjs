@@ -71,6 +71,8 @@ ok((await fixOf('a.php', `<?php shell_exec("ls " . $_GET['dir']);`, 'taint-comma
   const f = await fixOf('a.go', `package main\nfunc h(w http.ResponseWriter, r *http.Request) {\n\tf := r.FormValue("f")\n\texec.Command("sh", "-c", "cat " + f).Run()\n}`, 'taint-command');
   ok(f && f.after[0] === 'exec.Command("cat", f).Run()', 'Go sh -c -> direct', f);
 }
+ok((await fixOf('a.js', "app.get('/b', (req, res) => { exec('tar czf /backups/' + req.query.name + '.tgz uploads/'); });", 'taint-command'))?.after[0].includes(`{ execFile("tar", ["czf", "/backups/" + req.query.name + ".tgz", "uploads/"]); }`), 'JS exec: argument built from pieces stays one argument');
+ok((await fixOf('a.js', "app.get('/b', (req, res) => {\n  const name = req.query.name;\n  exec('tar czf /b/' + name + '.tgz up/', (err) => {\n    res.send('ok');\n  });\n});", 'taint-command'))?.after[0] === `execFile("tar", ["czf", "/b/" + name + ".tgz", "up/"], (err) => {`, 'JS exec with a multi-line callback');
 ok(await fixOf('a.js', "app.get('/x', (req, res) => { exec('cat ' + req.query.f + ' | grep x'); });", 'taint-command') === null, 'pipes: no mechanical fix');
 
 // ---- other traced kinds

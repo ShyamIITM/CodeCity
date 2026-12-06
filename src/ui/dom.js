@@ -1,6 +1,6 @@
 // Small DOM and formatting helpers shared by every view.
 import { GLOSSARY } from '../core/insights.js';
-import { getToken } from '../data/token.js';
+import { emit } from './bus.js';
 import { ctx } from './state.js';
 
 export const $ = (id) => document.getElementById(id);
@@ -21,12 +21,18 @@ export function showLoader(msg, frac) {
   $('loader').hidden = false; $('errorCard').hidden = true;
   $('loaderMsg').textContent = msg; $('loaderBar').style.width = Math.round((frac || 0) * 100) + '%';
 }
-export function showError(e) {
-  $('loader').hidden = true;
-  $('errTitle').textContent = e.title || 'Something went wrong';
-  $('errDetail').textContent = e.detail || e.message || '';
-  const lk = $('errLink'); lk.hidden = !e.link; if (e.link) { lk.href = e.link[0]; lk.textContent = e.link[1] + ' ↗'; }
-  $('errToken').hidden = e.kind !== 'token' && !/limit|private/i.test(e.title || '');
-  $('errToken').textContent = getToken() ? 'Change token' : 'Add a GitHub token';
-  $('errorCard').hidden = false;
+/** Make every [data-p] path inside `root` select that building. */
+export function linkFiles(root) {
+  root.querySelectorAll('[data-p]').forEach((el) => (el.onclick = () => emit('selectPath', el.dataset.p)));
+}
+/** Switch the side-panel tab. */
+export function showTab(name) {
+  document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
+  document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.id === 'tab-' + name));
+}
+/** Save text as a file download. */
+export function download(name, text, type = 'text/plain') {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }

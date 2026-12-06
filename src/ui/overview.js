@@ -1,108 +1,145 @@
-// Explore tab: repository stats, deep-analysis summary, architecture map and the model card.
+// Overview tab: the action plan, a summary of the deep analyses, repository facts, the architecture map
+// and a short guide for newcomers.
 import { GLOSSARY } from '../core/insights.js';
+import { suggestFix } from '../core/fixes.js';
+import { actionPlan, planChecklist, testReach } from '../core/plan.js';
 import { isFix } from '../core/risk.js';
 import { getToken } from '../data/token.js';
-import { MODULE_COL, modLabel, restyle, setFocus } from './city.js';
-import { $, DAY, days, esc, g } from './dom.js';
-import { issueFilter, showIssues } from './issues.js';
-import { szz } from './origins.js';
-import { PRETRAINED } from './scan.js';
+import { emit } from './bus.js';
+import { MODULE_COL, city, modLabel, restyle, setFocus } from './city.js';
+import { $, DAY, days, esc, g, linkFiles, showTab, status } from './dom.js';
+import { SEV_LABEL, fixHtml } from './fragments.js';
+import { icon } from './icons.js';
+import { visibleFindings } from './scan.js';
 import { ctx } from './state.js';
-import { showTab } from './tabs.js';
-import { linkFiles } from './inspector.js';
 
-/** Top-of-Explore summary of the deep analyses, each with a button to its full view. */
+const KIND = { security: 'Security', bug: 'Bug-prone code', tests: 'Missing tests', design: 'Design', knowledge: 'Knowledge', complexity: 'Complexity' };
+const EFFORT = { S: 'Small: under an hour', M: 'Medium: about half a day', L: 'Large: a day or more' };
+
+/** Build the ranked plan from everything measured so far (findings, risk, imports, ownership, parsed functions). */
+export function computePlan() {
+  const { analysis: a, scan: sc } = ctx.state;
+  if (!sc?.done) return null;
+  const code = sc.code || new Map(), deps = new Map();
+  for (const [p, c] of code) if (c.deps) deps.set(p, c.deps);
+  const reached = testReach(deps);
+  const files = a.files.map((f) => { const c = code.get(f.path) || {};
+    return { path: f.path, risk: f.risk, fanIn: c.fanIn || 0, hasTest: c.hasTest, tested: reached.has(f.path), code: c.code, loc: c.loc ?? f.loc, bus: f.bus, churn: f.churn, top: f.top }; });
+  const functions = [...sc.ast].flatMap(([file, x]) => x.functions.map((fn) => ({ file, ...fn })));
+  return (ctx.state.plan = actionPlan({ findings: visibleFindings(), files, arch: a.arch, functions, fixFor: suggestFix, limit: 40 }));
+}
+export const planMarkdown = () => planChecklist(ctx.state.plan || computePlan() || [], ctx.state.data.name);
+
+let planOpen = 6;
+export function showPlan() {
+  const el = $('planSec'); if (!el || !ctx.state?.analysis) return;
+  const sc = ctx.state.scan;
+  const head = `<h3>${icon('plan')}What to fix first</h3>`;
+  if (!sc?.done) {
+    const pct = sc?.total ? Math.round((sc.scanned / sc.total) * 100) : 0;
+    el.innerHTML = `${head}<p class="hint">Reading the code to build your plan… ${pct}%</p><div class="prog"><i style="width:${pct}%"></i></div>`;
+    return;
+  }
+  const plan = computePlan();
+  if (!plan.length) { el.innerHTML = `${head}<div class="empty">${icon('check', 'big ok')}Nothing urgent found. Keep an eye on the Risk tab as the code changes.</div>`; return; }
+  el.innerHTML = `${head}<p class="hint">One list from everything CodeCity checked, ranked by how serious it is, how sure we are, and how many files depend on it.</p>
+    <ol class="plan">${plan.slice(0, planOpen).map((p, i) => {
+      const x = p.evidence.finding, cyc = p.evidence.cycle;
+      const where = x ? `<span class="f" data-open="${esc(p.file)}" data-line="${p.line || 0}">${esc(p.file)}${p.line ? ':' + p.line : ''}</span>`
+        : cyc ? `<button class="btn sm" data-cycle-plan="${i}">Show on the city</button>` : `<span class="f" data-p="${esc(p.file)}">${esc(p.file)}${p.line ? ':' + p.line : ''}</span>`;
+      return `<li class="sev-${p.sev}"><div class="ph"><span class="pill sev-${p.sev}">${SEV_LABEL[p.sev]}</span><span class="kind">${KIND[p.kind]}</span><span class="eff" title="Effort · ${EFFORT[p.effort]}">${p.effort}</span></div>
+        <b class="pt">${esc(p.title)}</b><p class="why">${esc(p.why)}</p><p class="act">${icon('back', 'flip')}${esc(p.action)}</p>
+        <div class="where">${where}</div>${x && p.evidence.fix ? `<details class="pfix"><summary>Show the fix</summary>${fixHtml(x)}</details>` : ''}</li>`;
+    }).join('')}</ol>
+    <div class="grid2">${plan.length > planOpen ? `<button id="planMore" class="btn">Show all ${plan.length}</button>` : planOpen > 6 ? '<button id="planLess" class="btn">Show fewer</button>' : '<span></span>'}
+      <button class="btn" data-copy="${esc(planMarkdown())}">${icon('copy')}Copy as checklist</button></div>`;
+  linkFiles(el);
+  el.querySelectorAll('[data-open]').forEach((s) => (s.onclick = () => { const k = city.index.get(s.dataset.open); if (k !== undefined) { ctx.selected = k; restyle(); } emit('openCode', s.dataset.open, +s.dataset.line); }));
+  el.querySelectorAll('[data-cycle-plan]').forEach((b) => (b.onclick = () => showCycle(plan[+b.dataset.cyclePlan].evidence.cycle)));
+  if ($('planMore')) $('planMore').onclick = () => { planOpen = 40; showPlan(); };
+  if ($('planLess')) $('planLess').onclick = () => { planOpen = 6; showPlan(); };
+}
+function showCycle(c) {
+  const m = new Map(c.files.map((p) => [p, '#d29922']));
+  for (const p of c.loop) m.set(p, '#f85149');
+  setFocus(m, `Import cycle: ${c.files.length} files · red = the shortest loop`);
+}
+
+/** Summary of the three deep analyses, each with a button to its full view. */
 export function showDeep() {
   const el = $('deepSec'); if (!el || !ctx.state?.analysis) return;
   const sc = ctx.state.scan, A = ctx.state.analysis.arch, fixes = ctx.state.data.commits.filter(isFix).length, demo = ctx.state.data.name.startsWith('demo/');
-  const row = (icon, title, body, btn, id) => `<li><i class="di">${icon}</i><div><b>${title}</b><small>${body}</small></div>${btn ? `<button class="btn sm" id="${id}">${btn}</button>` : ''}</li>`;
+  const S = ctx.szz?.repo === ctx.state.data.name ? ctx.szz.summary : null;
+  const row = (ic, title, body, btn, id, term) => `<li><span class="di">${icon(ic)}</span><div><b${term ? g(term) : ''}>${title}</b><small>${body}</small></div>${btn ? `<button class="btn sm" id="${id}">${btn}</button>` : ''}</li>`;
   const scanning = !sc || !sc.done;
-  el.innerHTML = `<h3>Deep analysis</h3><ul class="deep">
-    ${row('⇢', 'Traced data flows', scanning ? 'Reading the code…' : sc.traced ? `<span class="bad">${sc.traced}</span> place${sc.traced === 1 ? '' : 's'} where user input reaches a dangerous call (SQL, shell, eval, files, HTML…), traced line by line` : 'No user input reaches a dangerous call ✓', !scanning && sc.traced ? 'See paths' : '', 'deepTaint')}
-    ${row('◫', 'Architecture', !A ? 'Mapping imports after the scan…' : A.nodes < 4 ? 'Too few linked source files to map' : `${A.cycles.length ? `<span class="bad">${A.cycles.length}</span> import cycle${A.cycles.length === 1 ? '' : 's'}` : 'No import cycles ✓'} · ${A.modules.length} modules · modularity ${A.q.toFixed(2)} (folders ${A.folderQ.toFixed(2)})`, A && A.nodes >= 4 ? 'Show map' : '', 'deepArch')}
-    ${row('⟵', 'Bug origins', !fixes ? 'No bug-fix commits in the analysed history' : !demo && !getToken() ? `${fixes} bug fixes found. Add a token to trace which commits introduced them` : szz?.summary && szz.repo === ctx.state.data.name ? `${szz.summary.traced} of ${szz.summary.fixes} fixes traced · bugs lived a median of ${days(szz.summary.medianDays).replace(' earlier', '')}` : `${fixes} bug fixes found: trace which commits introduced them`, fixes && (demo || getToken()) ? 'Trace' : '', 'deepSzz')}
+  el.innerHTML = `<h3>${icon('sparkle')}Deep analysis</h3><ul class="deep">
+    ${row('flow', 'Traced data flows', scanning ? 'Reading the code…' : sc.traced ? `<span class="bad">${sc.traced}</span> place${sc.traced === 1 ? '' : 's'} where user input reaches a dangerous call (SQL, shell, HTML…), followed line by line` : 'No user input reaches a dangerous call', !scanning && sc.traced ? 'See them' : '', 'deepTaint', 'Traced flow')}
+    ${row('arch', 'Architecture', !A ? 'Mapping imports after the scan…' : A.nodes < 4 ? 'Too few linked source files to map' : `${A.cycles.length ? `<span class="bad">${A.cycles.length}</span> import cycle${A.cycles.length === 1 ? '' : 's'}` : 'No import cycles'} · ${A.modules.length} modules · module clarity ${A.q.toFixed(2)}`, A && A.nodes >= 4 ? 'Show map' : '', 'deepArch', 'Module clarity')}
+    ${row('origin', 'Bug origins', !fixes ? 'No bug-fix commits in the analysed history' : !demo && !getToken() ? `${fixes} bug fixes found. Add a token to trace which changes introduced them` : S ? `${S.traced} of ${S.fixes} fixes traced · bugs lived ${days(S.medianDays).replace(' earlier', '')} (median)` : `${fixes} bug fixes found: trace which changes introduced them`, fixes && (demo || getToken()) ? (S ? 'View' : 'Trace') : '', 'deepSzz')}
   </ul>`;
   const go = (id, fn) => { const b = $(id); if (b) b.onclick = fn; };
-  go('deepTaint', () => { issueFilter.q = 'traced'; showTab('issues'); showIssues(); });
+  go('deepTaint', () => emit('issuesFilter', 'traced'));
   go('deepArch', () => { $('colorBy').value = 'module'; restyle(); $('archSec').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
-  go('deepSzz', () => { showTab('proof'); const s2 = $('szzSec'); s2?.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (!szz || szz.repo !== ctx.state.data.name) $('szzRun')?.click(); });
+  go('deepSzz', () => { showTab('risk'); $('szzSec')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); if (!S) $('szzRun')?.click(); });
 }
+
 export function showArch() {
   const el = $('archSec'), A = ctx.state.analysis.arch; if (!el) return;
-  if (!A) { el.innerHTML = `<h3>Architecture</h3><p class="hint">Mapped from the real imports once the code scan finishes.</p>`; return; }
-  if (A.nodes < 4) { el.innerHTML = `<h3>Architecture</h3><p class="hint">Too few linked source files to map modules (${A.nodes}).</p>`; return; }
-  const better = A.q - A.folderQ;
-  el.innerHTML = `<h3>Architecture: how the code is really wired</h3>
-    <p class="hint">Built from ${A.edges} links between ${A.nodes} source files: imports read from the code plus files that change together in git. Groups found by the Louvain method.</p>
-    <table><tr><td${g('modularity')}>Modularity of real groups</td><td><b>${A.q.toFixed(2)}</b></td></tr>
-      <tr><td>Same score for the folder layout</td><td>${A.folderQ.toFixed(2)} ${A.q < 0.3 ? '<span class="pill sev-low">no clear modules: everything is wired to everything</span>' : better > 0.1 ? '<span class="pill sev-medium">folders don\'t match the wiring</span>' : '<span class="pill sev-none">folders match</span>'}</td></tr>
-      <tr><td>Import cycles</td><td>${A.cycles.length ? `<b class="bad">${A.cycles.length}</b>` : '0 ✓'}</td></tr></table>
+  const head = `<h3>${icon('arch')}Architecture</h3>`;
+  if (!A) { el.innerHTML = `${head}<p class="hint">Mapped from the real imports once the code has been read.</p>`; return; }
+  if (A.nodes < 4) { el.innerHTML = `${head}<p class="hint">Too few linked source files to map modules (${A.nodes}).</p>`; return; }
+  const verdict = A.q < 0.3 ? '<span class="pill sev-low">no clear modules: everything is wired to everything</span>' : A.q - A.folderQ > 0.1 ? '<span class="pill sev-medium">folders don\'t match the wiring</span>' : '<span class="pill sev-none">folders match the wiring</span>';
+  el.innerHTML = `${head}<p class="hint">How the code is really wired: ${A.edges} links between ${A.nodes} source files, from imports and files that change together.</p>
+    <table><tr><td${g('Module clarity')}>Module clarity</td><td><b>${A.q.toFixed(2)}</b> <small class="muted">folders: ${A.folderQ.toFixed(2)}</small></td></tr>
+      <tr><td></td><td>${verdict}</td></tr>
+      <tr><td>Import cycles</td><td>${A.cycles.length ? `<b class="bad">${A.cycles.length}</b>` : '0'}</td></tr></table>
     <button id="archColour" class="btn block">Colour the city by module</button>
-    ${A.cycles.length ? `<h4>Import cycles <small class="hint">files that (indirectly) import each other: they can't be understood, tested or reused separately</small></h4>
+    ${A.cycles.length ? `<h4>Import cycles <small class="hint">files that import each other, so none can be understood, tested or reused alone</small></h4>
     <ul class="lst arch">${A.cycles.slice(0, 6).map((c, i) => `<li><div><b>${c.files.length} files</b> <button class="btn sm" data-cycle="${i}">Show</button>
       <small class="loop">${c.loop.map((p) => `<span class="f" data-p="${esc(p)}">${esc(p.split('/').pop())}</span>`).join(' → ')}</small></div></li>`).join('')}</ul>` : ''}
     <h4>Modules <small class="hint">cohesion = share of each group's links that stay inside it</small></h4>
     <ul class="lst arch">${A.modules.slice(0, 8).map((m, i) => `<li><i class="sw" style="background:${MODULE_COL[i % MODULE_COL.length]}"></i><div><b>${esc(modLabel(m))}</b>
       <small>${m.files.length} files · cohesion ${Math.round(m.cohesion * 100)}% · spans ${m.spread} folder${m.spread === 1 ? '' : 's'}${m.spread > 1 ? `: ${m.folders.slice(0, 3).map(([d]) => esc(d)).join(', ')}` : ''}</small></div></li>`).join('')}</ul>
-    ${A.misplaced.length ? `<h4>Possibly misplaced files <small class="hint">they live in one folder but are wired to another</small></h4>
+    ${A.misplaced.length ? `<h4>Possibly in the wrong folder <small class="hint">they live in one folder but are wired to another</small></h4>
     <ul class="lst arch">${A.misplaced.slice(0, 6).map((x) => `<li><div><span class="f" data-p="${esc(x.path)}">${esc(x.path)}</span>
-      <small>${Math.round(x.share * 100)}% of its links go to <b>${esc(x.to)}/</b> (weight ${x.toW} vs ${x.homeW} in its own folder)</small></div></li>`).join('')}</ul>` : ''}`;
+      <small>${Math.round(x.share * 100)}% of its links go to <b>${esc(x.to)}/</b></small></div></li>`).join('')}</ul>` : ''}`;
   linkFiles(el);
   $('archColour').onclick = () => { $('colorBy').value = 'module'; restyle(); };
-  el.querySelectorAll('[data-cycle]').forEach((b) => (b.onclick = () => {
-    const c = A.cycles[+b.dataset.cycle], m = new Map(c.files.map((p) => [p, '#d29922']));
-    for (const p of c.loop) m.set(p, '#f85149');
-    setFocus(m, `Import cycle: ${c.files.length} files · red = the shortest loop`);
-  }));
+  el.querySelectorAll('[data-cycle]').forEach((b) => (b.onclick = () => showCycle(A.cycles[+b.dataset.cycle])));
 }
+
 export function showStats() {
-  queueMicrotask(showDeep);
   const { data, analysis: a } = ctx.state;
   const loc = a.files.reduce((s, f) => s + f.loc, 0);
-  const days = data.commits.length ? Math.round((Date.now() - a.oldest) / DAY) : 0;
-  const solo = a.files.filter((f) => f.churn >= 3 && f.bus === 1).length;
-  $('stats').innerHTML = `<h3>Repository · ${esc(data.name)}${data.prefix ? ' / ' + esc(data.prefix) : ''}</h3><table>
-    <tr><td>Files</td><td>${a.files.length}${data.truncated ? ' (tree truncated)' : ''}</td></tr>
-    <tr><td>Est. LOC</td><td>${loc.toLocaleString()}</td></tr>
-    <tr><td>Commits analysed</td><td>${data.commits.length} (last ${days} days)</td></tr>
-    <tr><td>Authors</td><td>${a.authors.size}</td></tr>
-    <tr><td>Coupled pairs</td><td>${a.coupling.length}</td></tr>
-    <tr><td>Single-owner busy files</td><td>${solo}</td></tr></table>`;
-  const top = [...a.files].filter((f) => f.churn).sort((x, y) => y.hotspot - x.hotspot).slice(0, 10);
-  $('hotlist').innerHTML = `<h3>Top hotspots — refactor these first</h3><ul class="lst">${top.map((f) => `<li><div><span class="f" data-p="${esc(f.path)}">${esc(f.path)}</span><small>${f.churn} commits · ~${f.loc} lines</small></div></li>`).join('')}</ul>`;
-  linkFiles($('hotlist'));
+  const span = data.commits.length ? Math.round((Date.now() - a.oldest) / DAY) : 0;
+  const tile = (v, k, title = '') => `<div class="tile"${title ? ` title="${esc(title)}"` : ''}><div class="v">${v}</div><div class="k">${k}</div></div>`;
+  const big = (n) => (n >= 10000 ? Math.round(n / 1000) + 'k' : n.toLocaleString());
+  $('stats').innerHTML = `<h3>${icon('info')}${esc(data.name)}${data.prefix ? ' / ' + esc(data.prefix) : ''}</h3>
+    <div class="tiles four">${tile(a.files.length, 'files', data.truncated ? 'GitHub truncated the file list' : '')}${tile(big(loc), 'lines', 'Estimated from file sizes')}${tile(data.commits.length, 'commits', `Over the last ${span} days`)}${tile(a.authors.size, 'authors')}</div>`;
 }
-export function showModel() {
-  const m = ctx.state.analysis.model, el = $('model');
-  const pct = (v) => (v == null || isNaN(v) ? '–' : (v * 100).toFixed(0) + '%');
-  const L = PRETRAINED?.loro;
-  const src = m.source === 'pretrained' && PRETRAINED
-    ? `Pre-trained on ${PRETRAINED.repos} public repositories (${(PRETRAINED.commits || 0).toLocaleString()} commits, ${PRETRAINED.date}).`
-    : 'Fitted on this repository’s own history (no pre-trained model.json loaded).';
-  const card = m.source === 'pretrained' && L ? `<details class="mcard"><summary>Model card · AUC ${L.auc.toFixed(2)} on unseen repos (commit-count baseline ${L.baseAuc.toFixed(2)})</summary>
-    <p>${esc(PRETRAINED.method || '')}</p><p>Beats the commit-count baseline on ${L.beatsBaseline} of ${L.repos || PRETRAINED.repos} repositories. Top-10 hit rate ${pct(L.p10)} (baseline ${pct(L.baseP10)}).</p>
-    ${PRETRAINED.labels ? `<p><b>What counts as a bug:</b> ${esc(PRETRAINED.labels.rule)}${PRETRAINED.labels.confirmedRepos ? ` ${PRETRAINED.labels.confirmedRepos} repositories also had GitHub bug labels, used as confirmed bugs.` : ''}</p>` : ''}
-    ${PRETRAINED.eval?.conf300 ? `<p>Checked against <b>confirmed bugs only</b> (issues labelled “bug”): AUC ${PRETRAINED.eval.conf300.auc.toFixed(2)} vs baseline ${PRETRAINED.eval.conf300.baseAuc.toFixed(2)} on ${PRETRAINED.eval.conf300.repos} repositories.</p>` : ''}
-    ${PRETRAINED.eval?.clean100 ? `<p>With only 100 commits of history (e.g. no token): AUC ${PRETRAINED.eval.clean100.auc.toFixed(2)} vs baseline ${PRETRAINED.eval.clean100.baseAuc.toFixed(2)}.</p>` : ''}
-    <table class="loro"><tr><th>Held-out repo</th><th>AUC</th><th>Baseline</th></tr>${L.perRepo.map((r) =>
-      `<tr><td><a href="https://github.com/${esc(r.repo)}" target="_blank" rel="noopener">${esc(r.repo)}</a></td><td class="${r.auc > r.baseAuc ? 'good' : 'bad'}">${r.auc.toFixed(2)}</td><td>${r.baseAuc.toFixed(2)}</td></tr>`).join('')}</table>
-    <p>Limits: bug fixes are detected from commit messages, so repos that don't write "fix" in messages are under-counted. A high score means "statistically likely to need a fix", never "has a bug" — the Issues tab is for proven problems.</p></details>` : '';
-  let html = `<h3>Bug-risk prediction</h3><table>
-    <tr><td>History analysed</td><td>${m.commits} commit${m.commits === 1 ? '' : 's'}</td></tr>
-    <tr><td>Bug-fix commits found</td><td title="Commits whose message reports a fix — typo, lint, docs-only and test-only commits are not counted">${m.fixCount}</td></tr>${m.codeTotal ? `
-    <tr><td>Code read for signals</td><td>${m.codeRead} of ${m.codeTotal} code files</td></tr>` : ''}`;
-  if (!m.ok) { el.innerHTML = html + `</table><p class="na-box">${esc(m.reason)}</p>`; return; }
-  if (m.eval && !isNaN(m.eval.auc)) {
-    const e = m.eval, win = e.auc > e.baseAuc + 0.02, weak = +e.auc.toFixed(2) < 0.6;
-    html += `<tr><td title="${esc(GLOSSARY.AUC)}">Tested on this repo (AUC)</td><td class="${weak ? 'bad' : win ? 'good' : ''}">${e.auc.toFixed(2)}${weak ? ' · weak' : ''}</td></tr>
-      <tr><td>Baseline: commit count only</td><td>${e.baseAuc.toFixed(2)}</td></tr>
-      <tr><td>Top-10 hit rate (model)</td><td>${pct(e.p10)}</td></tr>
-      <tr><td>Random pick would hit</td><td>${pct(e.prevalence)}</td></tr></table>
-      <p>Test: the model scored files using only the older ${e.trainCommits + e.labelCommits} commits, then we checked which files really got bug fixes in the newest ${e.testCommits} commits (${e.positives} files did).${weak ? ' <b>Result is weak for this repo — treat the scores as a rough guide.</b>' : ''}</p>`;
-  } else html += `</table><p>Not enough bug-fix history in this repo to test the model here (needs ≥${30} commits and ≥6 fixes).</p>`;
-  const mx = Math.max(...m.weights.map((w) => Math.abs(w[1])));
-  html += `<h3 style="margin-top:14px">What the model learned</h3>` + m.weights.map(([n, w]) =>
-    `<div class="w"><span>${esc(n)}</span><i style="width:${(Math.abs(w) / mx) * 100}px;background:${w > 0 ? 'var(--red)' : 'var(--blue)'}"></i></div>`).join('');
-  html += `<p>${src} Click any building to see exactly which of these facts drove its score, with links to the commits.</p>` + card;
-  el.innerHTML = html;
+
+/** "New here?": what to read first, how the code is organised, a guided tour and the glossary. */
+export function showNew() {
+  const { data, ob } = ctx.state, pct = (v) => (v * 100).toFixed(0) + '%';
+  $('newSec').innerHTML = `<details class="newhere"><summary>${icon('book')}<span><b>New to ${esc(data.name.split('/').pop())}?</b><small>What to read first, how it is organised, and a guided tour</small></span></summary>
+    <p class="hint">Main languages: ${ob.languages.map(([e, s]) => `${esc(e)} ${pct(s)}`).join(', ') || '–'} · test code ${pct(ob.testShare)}${ob.lastCommit ? ` · last commit ${Math.round((Date.now() - ob.lastCommit.date) / DAY)} days ago` : ''}</p>
+    <h4>Read these first</h4><ul class="lst">${ob.entries.map((e) => `<li><span class="f" data-p="${esc(e.path)}">${esc(e.path)}</span><small>${esc(e.why)}</small></li>`).join('') || '<li>No README or manifest found here.</li>'}</ul>
+    <button id="tour" class="btn block">Take the guided tour</button>
+    <h4>How the code is organised</h4><ul class="lst">${ob.districts.slice(0, 8).map((d) => `<li><b>${esc(d.name)}${d.name.startsWith('(') ? '' : '/'}</b> ${esc(d.purpose)}<small>${d.files} files · ${pct(d.share)} of the code${d.recent ? ` · ${d.recent} changed in the last 30 days` : ''}</small></li>`).join('')}</ul>
+    <details class="how"><summary>${icon('info')}Glossary</summary><dl class="gl">${Object.entries(GLOSSARY).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl></details>
+  </details>`;
+  linkFiles($('newSec'));
+  $('tour').onclick = tour;
+}
+export async function tour() {
+  const { ob, analysis: a, data } = ctx.state;
+  const stops = [...ob.entries.slice(0, 3).map((e) => [e.path, e.why]),
+    ...ob.districts.slice(0, 3).map((d) => { const f = a.files.filter((x) => x.path.slice(data.prefix.length).startsWith(d.name + '/')).sort((x, y) => y.loc - x.loc)[0]; return f && [f.path, `${d.name}/: ${d.purpose}`]; }).filter(Boolean),
+    ...ob.firsts.slice(0, 2).map((f) => [f.path, 'A good first file to read'])];
+  for (const [p, why] of stops) {
+    if (city.index.get(p) === undefined) continue;
+    emit('selectPath', p); status(`Tour · ${why}`);
+    await new Promise((r) => setTimeout(r, 2600));
+  }
+  status('Tour finished. Click any building to explore on your own.', false, true);
 }

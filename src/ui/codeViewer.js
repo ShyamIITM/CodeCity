@@ -1,9 +1,11 @@
 // Code viewer: file source with line numbers, function outline and per-line findings.
 import { analyseSource, resolveImport } from '../core/insights.js';
 import { SEV, ruleInfo } from '../core/scan.js';
-import { ISSUE_COL, city, setFocus } from './city.js';
+import { emit, on } from './bus.js';
+import { ISSUE_COL, setFocus } from './city.js';
 import { $, esc, g } from './dom.js';
-import { functionsHtml, select } from './inspector.js';
+import { functionsHtml } from './fragments.js';
+import { icon } from './icons.js';
 import { astInWorker, fetchText } from './scan.js';
 import { ctx } from './state.js';
 
@@ -11,7 +13,7 @@ export async function openCode(path, gotoLine) {
   const f = ctx.state.analysis.byPath.get(path);
   $('modal').hidden = false; $('mTitle').textContent = path; $('mCode').innerHTML = ''; $('mStats').textContent = 'Loading…';
   const gh2 = `https://github.com/${esc(ctx.state.data.name)}`;
-  $('mLinks').innerHTML = `<a target="_blank" rel="noopener" href="${gh2}/blob/${esc(ctx.state.data.branch)}/${esc(path)}${gotoLine ? '#L' + gotoLine : ''}">GitHub ↗</a> <a target="_blank" rel="noopener" href="${gh2}/commits/${esc(ctx.state.data.branch)}/${esc(path)}">History ↗</a>`;
+  $('mLinks').innerHTML = ctx.state.data.name.startsWith('demo/') ? '' : `<a target="_blank" rel="noopener" href="${gh2}/blob/${esc(ctx.state.data.branch)}/${esc(path)}${gotoLine ? '#L' + gotoLine : ''}">${icon('github')}GitHub</a> <a target="_blank" rel="noopener" href="${gh2}/commits/${esc(ctx.state.data.branch)}/${esc(path)}">${icon('origin')}History</a>`;
   let text;
   try {
     if (f.size > 600000) throw new Error('File too large to preview (>600 KB).');
@@ -48,7 +50,7 @@ export async function openCode(path, gotoLine) {
     return `<span class="l${cls}" id="L${i + 1}">${esc(l) || ' '}${note}</span>`;
   }).join('');
   if (gotoLine) { const ln = $('L' + gotoLine); if (ln) { ln.classList.add('goto'); ln.scrollIntoView({ block: 'center' }); } }
-  $('mStats').querySelectorAll('[data-p]').forEach((el) => (el.onclick = () => { $('modal').hidden = true; select(city.index.get(el.dataset.p), true); }));
+  $('mStats').querySelectorAll('[data-p]').forEach((el) => (el.onclick = () => { $('modal').hidden = true; emit('selectPath', el.dataset.p); }));
   // light up import graph in the city
   const m = new Map([[path, '#ffffff']]); resolved.forEach(([, p]) => p && m.set(p, '#58a6ff'));
   for (const g2 of ctx.state.analysis.files) if (g2.path !== path && g2.imports?.includes(path)) m.set(g2.path, '#f0883e');
@@ -58,3 +60,4 @@ export async function openCode(path, gotoLine) {
 $('mClose').onclick = () => ($('modal').hidden = true);
 $('modal').onclick = (e) => { if (e.target.id === 'modal') $('modal').hidden = true; };
 addEventListener('keydown', (e) => { if (e.key === 'Escape') $('modal').hidden = true; });
+on('openCode', (path, line) => openCode(path, line));

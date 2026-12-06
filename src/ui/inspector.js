@@ -2,25 +2,22 @@
 import { GLOSSARY, advice } from '../core/insights.js';
 import { describe, isFix } from '../core/risk.js';
 import { SEV, ruleInfo } from '../core/scan.js';
+import { emit, on } from './bus.js';
 import { city, flyTo, restyle } from './city.js';
 import { openCode } from './codeViewer.js';
-import { $, ago, esc, g, lvl } from './dom.js';
-import { SEV_LABEL, flowHtml } from './issues.js';
+import { $, ago, esc, g, linkFiles, lvl, showTab } from './dom.js';
+import { SEV_LABEL, fixHtml, flowHtml, functionsHtml } from './fragments.js';
+import { icon } from './icons.js';
 import { originCache, originHtml } from './origins.js';
-import { runImpact } from './review.js';
 import { ctx } from './state.js';
-import { showTab } from './tabs.js';
-import { focusAuthor } from './team.js';
 
 export function select(i, fly) {
   if (i === undefined) i = -1;
   ctx.selected = i; restyle();
-  if (i < 0) {
-    $('inspector').innerHTML = `<div class="empty"><b>◎</b>Click a building or search for a file<br>to see its risk, owners and history.</div>`;
-    return;
-  }
+  if (i < 0) { $('inspector').hidden = true; $('inspector').innerHTML = ''; $('overviewBody').hidden = false; return; }
   if (fly) flyTo(i);
-  showTab('city');
+  showTab('overview');
+  $('inspector').hidden = false; $('overviewBody').hidden = true;
   const f = city.lots[i].f, a = ctx.state.analysis;
   const parts = f.path.split('/'), name = parts.pop();
   const coupled = a.coupling.filter((c) => c.a === f.path || c.b === f.path).slice(0, 5)
@@ -30,18 +27,19 @@ export function select(i, fly) {
   const adv = advice(f, a).map(([lv, t]) => `<li class="${lv}">${esc(t)}</li>`).join('');
   const tile = (k, v, cls, term) => `<div class="tile ${cls || ''}"${term ? g(term) : ''}><div class="v">${v}</div><div class="k">${k}</div></div>`;
   $('inspector').innerHTML = `
-    <div class="file-head"><div class="name">${esc(name)}</div><div class="dir">${esc(parts.join('/') || '/')}</div></div>
+    <button id="bBack" class="btn sm ghost back">${icon('back')}Overview</button>
+    <div class="file-head"><div class="name">${icon('file')}${esc(name)}</div><div class="dir">${esc(parts.join('/') || '/')}</div></div>
     <div class="actions">
-      <button id="bCode" class="btn">View code</button>
-      <button id="bBlast" class="btn">Blast radius</button>
-      <button id="bOwn" class="btn">Who to ask</button>
-      <a class="btn" href="https://github.com/${ctx.state.data.name}/blob/${ctx.state.data.branch}/${f.path}" target="_blank" rel="noopener">Open on GitHub ↗</a>
+      <button id="bCode" class="btn">${icon('code')}View code</button>
+      <button id="bBlast" class="btn" title="Which other files usually change with this one">${icon('target')}What else changes</button>
+      <button id="bOwn" class="btn">${icon('user')}Who to ask</button>
+      ${ctx.state.data.name.startsWith('demo/') ? '' : `<a class="btn" href="https://github.com/${esc(ctx.state.data.name)}/blob/${esc(ctx.state.data.branch)}/${esc(f.path)}" target="_blank" rel="noopener">${icon('github')}GitHub</a>`}
     </div>
     <div class="tiles">
       ${tile('Issues', f.issues ? f.issues.list.length : '…', f.issues?.high ? 'hi' : f.issues?.medium ? 'mid' : f.issues ? 'lo' : '', 'Proven issues')}
       ${tile('Bug risk', f.risk == null ? 'n/a' : Math.round(f.risk * 100), f.risk == null ? '' : lvl(f.risk, 0.7, 0.4), 'Predicted bug risk')}
       ${tile('Hotspot', Math.round(f.hotspot * 100), lvl(f.hotspot, 0.6, 0.3), 'Hotspot')}
-      ${tile('Bus factor', f.churn ? f.bus : '–', f.churn >= 4 && f.bus === 1 ? 'hi' : '', 'Bus factor')}
+      ${tile('Who knows it', f.churn ? f.bus : '–', f.churn >= 4 && f.bus === 1 ? 'hi' : '', 'Bus factor')}
       ${tile('Commits', f.churn, '', 'Churn')}
       ${tile('Bug fixes', f.fixes, f.fixes >= 3 ? 'mid' : '', 'Bug-fix commit')}
     </div>
@@ -60,18 +58,10 @@ export function select(i, fly) {
   $('bCode').onclick = () => openCode(f.path, f.issues?.list.slice().sort((a, b) => SEV[b.sev] - SEV[a.sev])[0]?.line);
   $('inspector').querySelectorAll('[data-goto]').forEach((li) => (li.onclick = () => openCode(f.path, +li.dataset.goto)));
   refreshInspectorIssues();
-  $('bBlast').onclick = () => runImpact([f.path], null, `Blast radius of ${name}`);
-  $('bOwn').onclick = () => { showTab('people'); const top = f.top[0]?.[0]; if (top) focusAuthor(top); };
+  $('bBlast').onclick = () => emit('impact', [f.path], null, `What else changes with ${name}`);
+  $('bOwn').onclick = () => { showTab('team'); const top = f.top[0]?.[0]; if (top) emit('author', top); };
+  $('bBack').onclick = () => select(-1);
   $('inspector').parentElement.scrollTop = 0;
-}
-export const calledFrom = (name) => ctx.state.scan?.callIndex?.get(name) || null;
-export function functionsHtml(path, fns, limit = 8) {
-  if (!fns?.length) return '';
-  const rows = [...fns].filter((f) => f.name !== '(anonymous)' || f.complexity > 5).sort((a, b) => b.complexity - a.complexity).slice(0, limit);
-  const col = (c) => (c >= 30 ? 'var(--red)' : c >= 15 ? 'var(--amber)' : c >= 8 ? 'var(--text)' : 'var(--dim)');
-  return `<ul class="fnlist">${rows.map((f) => { const cf = calledFrom(f.name);
-    return `<li data-goto="${f.line}"><span class="fn">${esc(f.name)}</span><span class="cx" style="color:${col(f.complexity)}" title="Cyclomatic complexity: independent paths through the function">${f.complexity}</span>
-      <small>lines ${f.line}–${f.endLine} · ${f.params} param${f.params === 1 ? '' : 's'} · nesting ${f.nesting}${cf ? ` · called ${cf.calls}× in ${cf.files.size} file${cf.files.size === 1 ? '' : 's'} (by name)` : ''}</small></li>`; }).join('')}</ul>`;
 }
 export function refreshInspectorIssues() {
   const box = $('inspIssues'); if (!box) return;
@@ -83,10 +73,10 @@ export function inspectorIssuesHtml(f) {
   if (!ctx.state.scan) return '';
   if (!f.issues) return `<h3>Proven issues</h3><p class="hint">${ctx.state.scan.done ? 'This file was not scanned (binary, vendored or too large).' : 'Scanning…'}</p>`;
   const xs = [...f.issues.list].sort((a, b) => SEV[b.sev] - SEV[a.sev] || a.line - b.line);
-  if (!xs.length) return `<h3>Proven issues</h3><p class="hint ok">✓ No rule violations found in this file.</p>`;
+  if (!xs.length) return `<h3>Proven issues</h3><p class="hint ok">${icon('check')}No rule violations found in this file.</p>`;
   return `<h3>Proven issues (${xs.length})</h3><ul class="occ">${xs.slice(0, 12).map((x) => `<li>
     <div class="loc"><span class="pill sev-${x.sev}">${SEV_LABEL[x.sev]}</span> <span class="f" data-open="${esc(x.file)}" data-line="${x.line}">${esc(ruleInfo(x.rule)?.title || x.rule)}${x.line ? ' · line ' + x.line : ''}</span></div>
-    ${x.flow ? flowHtml(x) : `${x.snippet ? `<code class="snip">${esc(x.snippet)}</code>` : ''}${x.detail ? `<small>${esc(x.detail)}</small>` : ''}`}</li>`).join('')}</ul>
+    ${x.flow ? flowHtml(x) : `${x.snippet ? `<code class="snip">${esc(x.snippet)}</code>` : ''}${x.detail ? `<small>${esc(x.detail)}</small>` : ''}`}${fixHtml(x)}</li>`).join('')}</ul>
     ${xs.length > 12 ? `<p class="hint">+${xs.length - 12} more in the Issues tab.</p>` : ''}`;
 }
 export function riskExplainHtml(f) {
@@ -101,7 +91,6 @@ export function riskExplainHtml(f) {
     ${fixes.length ? `<h3 style="margin-top:12px">Evidence: bug-fix commits on this file</h3><ul class="lst">${fixes.slice(0, 6).map((c) => `<li><a target="_blank" rel="noopener" href="https://github.com/${esc(ctx.state.data.name)}/commit/${esc(c.sha)}">${esc(c.msg)} ↗</a><small><code>${esc(c.sha)}</code> · ${esc(c.author)} · ${new Date(c.date).toISOString().slice(0, 10)} <button class="btn sm" data-origin="${esc(c.sha)}" title="Find the commit that introduced the lines this fix repaired (SZZ)">Where did this bug come from?</button></small><div class="origin" data-origin-out="${esc(c.sha)}">${originCache.has(c.sha) ? originHtml(originCache.get(c.sha)) : ''}</div></li>`).join('')}</ul>` : ''}
   </div>`;
 }
-/** Make every [data-p] path inside `root` select that building. */
-export function linkFiles(root) {
-  root.querySelectorAll('[data-p]').forEach((el) => (el.onclick = () => { const k = city.index.get(el.dataset.p); if (k !== undefined) select(k, true); }));
-}
+on('select', (i, fly) => select(i, fly));
+on('selectPath', (p) => { const k = city?.index.get(p); if (k !== undefined) select(k, true); });
+on('findings', () => { if (ctx.selected >= 0) refreshInspectorIssues(); });

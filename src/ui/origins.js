@@ -4,9 +4,9 @@ import { isFix } from '../core/risk.js';
 import { summarize, traceOrigin } from '../core/szz.js';
 import { gh } from '../data/github.js';
 import { getToken } from '../data/token.js';
-import { $, commitLink, days, esc, sortedCommits } from './dom.js';
-import { showDeep } from './overview.js';
-import { showProof } from './proof.js';
+import { emit } from './bus.js';
+import { commitLink, days, esc, sortedCommits } from './dom.js';
+import { icon } from './icons.js';
 import { ctx } from './state.js';
 
 // For a bug-fix commit: blame the lines it repaired on the commit before it -> the commits that wrote them.
@@ -61,10 +61,10 @@ document.addEventListener('click', async (e) => {
   out.innerHTML = originHtml(r); b.disabled = false;
 });
 // Repo-wide: trace the most recent bug fixes and summarise where bugs come from (never who).
-export let szz = null;
 export function szzHtml() {
+  const szz = ctx.szz;
   const fixes = sortedCommits().filter(isFix).reverse(), N = Math.min(12, fixes.length), demo = ctx.state.data.name.startsWith('demo/');
-  const head = `<h3>Where do bugs come from?</h3><p class="hint">For each recent bug fix, CodeCity takes the lines it changed or deleted and asks git who last wrote them, on the commit just before the fix (the SZZ algorithm, refined: blank lines, comments, braces, tests and docs are ignored). That finds the change that most likely introduced the bug.</p>`;
+  const head = `<h3>${icon('origin')}Where do bugs come from?</h3><p class="hint">For each recent bug fix, CodeCity takes the lines it changed or deleted and asks git who last wrote them, on the commit just before the fix (the SZZ algorithm, refined: blank lines, comments, braces, tests and docs are ignored). That finds the change that most likely introduced the bug.</p>`;
   if (!N) return `<section id="szzSec">${head}<p class="na-box">No bug-fix commits in the analysed history.</p></section>`;
   if (!szz || szz.repo !== ctx.state.data.name) return `<section id="szzSec">${head}
     ${!demo && !getToken() ? '<p class="na-box">Needs a GitHub token: blame is only in GitHub\'s GraphQL API. Click "Add token".</p>' : `<button id="szzRun" class="btn block">Trace the last ${N} bug fixes</button><p class="hint">${demo ? 'Demo: the diffs are synthetic; blame uses the demo history.' : `About ${N * 4} API requests.`}</p>`}</section>`;
@@ -87,11 +87,11 @@ export function szzHtml() {
 document.addEventListener('click', async (e) => {
   if (e.target.id !== 'szzRun') return;
   const fixes = sortedCommits().filter(isFix).reverse().slice(0, 12), io = szzIO(), repo = ctx.state.data.name;
-  szz = { repo, running: true, done: 0, total: fixes.length, traces: [] }; showProof();
+  const szz = ctx.szz = { repo, running: true, done: 0, total: fixes.length, traces: [] }; emit('szz');
   for (const c of fixes) {
     if (ctx.state.data.name !== repo) return;
     try { szz.traces.push(await traceOrigin(c.sha, io, { maxFiles: 4 })); } catch (err) { szz.traces.push({ fix: { sha: c.sha, msg: c.msg }, origins: [], files: [], lines: 0, reason: err.message || String(err) }); if (/limit/i.test(err.title || err.message)) break; }
-    szz.done++; if ($('tab-proof').classList.contains('on')) showProof();
+    szz.done++; emit('szz');
   }
-  szz.running = false; szz.summary = summarize(szz.traces, ctx.state.data.commits, isFix); showProof(); showDeep();
+  szz.running = false; szz.summary = summarize(szz.traces, ctx.state.data.commits, isFix); emit('szz');
 });

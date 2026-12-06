@@ -1,15 +1,51 @@
-// Entry point: wires the header form, examples and token settings, and runs an analysis.
+// Entry point: wires the header, the views and the event bus, and runs an analysis.
+import { onboarding, people } from './core/insights.js';
 import { demoData } from './data/demo.js';
 import { gh, loadRepo, parseRepo } from './data/github.js';
 import { getToken, setTokenUser, updateTokenState } from './data/token.js';
 import { analyse } from './ui/analysis.js';
-import { buildCity, city, camera, controls, fitCamera, renderer, resize, restyle, scene, setupTimeline } from './ui/city.js';
-import { $, showError, showLoader, status } from './ui/dom.js';
-import { select } from './ui/inspector.js';
-import { showArch, showModel, showStats } from './ui/overview.js';
+import { emit, on } from './ui/bus.js';
+import { buildCity, camera, controls, fitCamera, renderer, resize, restyle, scene, setupTimeline } from './ui/city.js';
+import { $, esc, showLoader, showTab, status } from './ui/dom.js';
+import './ui/export.js';
+import { hydrateIcons } from './ui/icons.js';
+import './ui/inspector.js';
+import { showIssues } from './ui/issues.js';
+import { showArch, showDeep, showNew, showPlan, showStats } from './ui/overview.js';
+import './ui/review.js';
+import { showOrigins, showRisk } from './ui/risk.js';
 import { pretrainedReady, startScan } from './ui/scan.js';
 import { ctx } from './ui/state.js';
-import { showExtras, showTab } from './ui/tabs.js';
+import { showPeople } from './ui/team.js';
+
+hydrateIcons();
+document.querySelectorAll('#tabs button').forEach((b) => (b.onclick = () => showTab(b.dataset.tab)));
+
+// views follow the analysis as it progresses
+on('scan:progress', () => { showIssues(); showPlan(); showDeep(); });
+on('findings', () => { showIssues(); if (ctx.state.scan?.done) showPlan(); });
+on('scan:done', () => { showIssues(); showPlan(); showDeep(); });
+on('risk', () => { showArch(); showDeep(); showRisk(); });
+on('szz', () => { showOrigins(); showDeep(); });
+
+/** Everything that depends only on the history (not on the code scan). */
+function showExtras() {
+  const { data, analysis: a } = ctx.state;
+  ctx.state.ob = onboarding(data, a); ctx.state.people = people(data, a);
+  $('filelist').innerHTML = a.files.map((f) => `<option value="${esc(f.path)}">`).join('');
+  ctx.proofIdx = null; if (ctx.szz?.repo !== data.name) ctx.szz = null;
+  showNew(); showPeople(); showRisk(); $('prOut').innerHTML = '';
+}
+
+function showError(e) {
+  $('loader').hidden = true;
+  $('errTitle').textContent = e.title || 'Something went wrong';
+  $('errDetail').textContent = e.detail || e.message || '';
+  const lk = $('errLink'); lk.hidden = !e.link; if (e.link) { lk.href = e.link[0]; lk.textContent = e.link[1] + ' ↗'; }
+  $('errToken').hidden = e.kind !== 'token' && !/limit|private/i.test(e.title || '');
+  $('errToken').textContent = getToken() ? 'Change token' : 'Add a GitHub token';
+  $('errorCard').hidden = false;
+}
 
 export let busy = false;
 export async function run(repoStr, path, demo) {
@@ -32,8 +68,8 @@ export async function run(repoStr, path, demo) {
     ctx.state = { data, analysis: analyse(data) }; ctx.selected = -1;
     ctx.focus = null; $('focusBar').hidden = true;
     ctx.state.scan = null; ctx.scanRun++;
-    setupTimeline(); buildCity(); showStats(); showArch(); showModel(); select(-1); showExtras(); showTab('city');
-    startScan();
+    setupTimeline(); buildCity(); showStats(); showArch(); emit('select', -1); showExtras(); showTab('overview');
+    startScan(); showPlan(); showDeep();
     $('loader').hidden = true;
     status(`${data.name}: ${ctx.state.analysis.files.length} files, ${data.commits.length} commits${data.partial ? ' (stopped early — GitHub limit reached; add a token for more)' : ''}`, !!data.partial, !data.partial);
     if (!demo) history.replaceState(null, '', `#${data.name}${path ? ':' + path : ''}`);
@@ -79,5 +115,5 @@ $('search').onkeydown = (e) => {
   if (/github\.com[/:]|^https?:\/\//i.test(raw)) { $('search').value = ''; $('repo').value = raw; $('path').value = ''; return run(raw, ''); }
   const q = raw.toLowerCase(); if (!q) return;
   const hit = ctx.state.analysis.files.find((f) => f.path.toLowerCase() === q) || ctx.state.analysis.files.find((f) => f.path.toLowerCase().includes(q));
-  if (hit) select(city.index.get(hit.path), true); else status(`No file matching "${q}".`, true);
+  if (hit) emit('selectPath', hit.path); else status(`No file matching "${q}".`, true);
 };
