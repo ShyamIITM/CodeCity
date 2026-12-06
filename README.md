@@ -114,7 +114,7 @@ src/ui/                    views (overview, issues, risk, review, team), 3D city
 src/workers/               scan and parser Web Workers
 cli/codecity.mjs           the command line
 train/                     model training (GitHub Action)
-test/                      433 checks: node test/run.mjs
+test/                      440 checks: node test/run.mjs
 vendor/                    three.js, Tree-sitter runtime and grammars (MIT)
 examples/codecity-ci.yml   GitHub workflow for your repository
 ```
@@ -125,7 +125,7 @@ examples/codecity-ci.yml   GitHub workflow for your repository
 npm test
 ```
 
-433 checks across 11 suites:
+440 checks across 11 suites:
 - the rules: every rule on vulnerable and safe code;
 - taint tracking on real parses, including false alarms found on real projects;
 - suggested fixes: the exact fixed code;

@@ -24,8 +24,8 @@ All numbers below are measured, including the misses.
 | gin-gonic/gin | Go | 130 | 1.3 s | 7 / 115 → 1 / 2 | 0 | Very complex function in `tree.go` |
 | laravel/framework | PHP | 3,535 | 18.2 s | 160 / 30 → 12 / 5 | 0 | Import cycle between 20 files (Eloquent) |
 | google/gson | Java | 320 | 2.5 s | 0 / 4 → 0 / 3 | 0 | Import cycle between 17 files |
-| axios/axios | JS | 535 | 5.6 s | 29 / 7 → 1 / 6 | 1 | Very complex function in `lib/adapters/http.js` |
-| mrdoob/three.js | JS | 6,113 | 25.7 s | 5 / 178 → 5 / 180 | 2 | User input chooses a file path in `utils/server.js` |
+| axios/axios | JS | 535 | 5.6 s | 29 / 7 → 1 / 5 | 1 | Very complex function in `lib/adapters/http.js` |
+| mrdoob/three.js | JS | 6,113 | 25.7 s | 5 / 178 → 5 / 176 | 2 | User input chooses a file path in `utils/server.js` |
 | django/django | Python | 7,105 | 17.0 s | 115 / 265 → 21 / 49 | 0 | Unsafe deserialisation in the file-based cache |
 | OWASP/NodeGoat | JS | 111 | 0.9 s | 5 / 11 → 5 / 9 | 5 | User input executed as code (`eval(req.body.preTax)`) |
 | juice-shop/juice-shop | TS | 1,500 | 5.7 s | 24 / 28 → 22 / 24 | 17 | Private key committed (`lib/insecurity.ts`) |
@@ -34,7 +34,7 @@ All numbers below are measured, including the misses.
 How to read the table:
 - **The normal projects** lost almost all their high and medium findings, because those were false alarms or test code.
 - **The vulnerable apps** kept theirs, because those findings are real.
-- **three.js** keeps 180 medium findings. 158 of them are functions with complexity of 30 or more, which is true of that code base.
+- **three.js** keeps 176 medium findings. 158 of them are functions with complexity of 30 or more, which is true of that code base.
 
 ## The answer key: deliberately vulnerable apps
 
@@ -98,6 +98,8 @@ Most Juice Shop challenges are logic or browser-side bugs, so no full score is g
 | `password = '$pass_new'` and `"@inquirer/password": "^5.0.2"` were reported as passwords | DVWA, juice-shop | Variables and lockfiles are ignored. |
 | `except KeyError: pass` and `pickle.loads(pickle.dumps(x))` | django (208 and 83 hits) | Only catch-all `except` is reported, and round trips are ignored. |
 | `cert.pem` was reported as a committed key | gin | A `.pem` file counts only when its name says key or private. |
+| Safe nested repeats like `(\.\d+)+` were reported as ReDoS | axios, three.js, CodeCity itself | A group that starts with a fixed character and has no alternatives is exempt; `(\s*a\|\s*)+` is still reported. |
+| `mysql://foo:bar@localhost` in a comment was a committed password | CodeCity itself | `foo`, `bar` and similar names count as placeholders. |
 | "Add tests for JsonReader.java" and "Add tests for Builder.php" when tests exist | gson, laravel | CamelCase test names (`JsonReaderTest`) count, and Java/PHP imports resolve. |
 
 **Noise**
@@ -109,6 +111,8 @@ Most Juice Shop challenges are logic or browser-side bugs, so no full score is g
 | SQL text inside query builders topped the plan | laravel, django | Untraced patterns are labelled *needs review* and weigh less. |
 | A 134-file import cycle outranked security | django | Cycles are medium severity, at most 3 in the plan, and lighter for JVM/PHP. |
 | A changelog ranked as the "most bug-prone file" | express (`History.md`) | Only source code is ranked. |
+| Proof's top 10 started with `CHANGES.rst` | flask | Proof judges source code only. |
+| PR review said tests "always change with History.md" | express | Docs and changelogs are left out of co-change suggestions. |
 | "No lockfile" was reported for libraries | express | It is informational, and the wording explains the case for libraries. |
 
 **Missed bugs**

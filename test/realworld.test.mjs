@@ -87,7 +87,7 @@ try {
   ok(at('dvwa/redirect.php', 'taint-redirect').length === 1, 'a Location header to an own-site path is not a redirect finding', JSON.stringify(at('dvwa/redirect.php', 'taint-redirect').map((x) => x.line)));
   ok(at('nodegoat/profile.js', 'redos-nested-quantifier').map((x) => x.line).join() === '2', 'only the live nested-quantifier line, not the comment or the fixed regex', JSON.stringify(at('nodegoat/profile.js', 'redos-nested-quantifier')));
   const db = at('tests/Support/ConfigurationUrlParserTest.php', 'secret-db-url')[0], tok = at('tests/Support/ConfigurationUrlParserTest.php', 'secret-github-token')[0];
-  ok(db && db.sev === 'info', 'fake DB URL in a test is informational', JSON.stringify(db));
+  ok(!db || db.sev === 'info', 'fake DB URL (foo:bar) in a test is silent or informational', JSON.stringify(db));
   ok(tok && tok.sev === 'high', 'a real-format token in a test keeps its severity', JSON.stringify(tok));
   const jr = rep.plan.find((p) => p.file === 'gson/src/main/java/com/google/gson/stream/JsonReader.java' && /Add tests/.test(p.title));
   ok(!jr, 'no "add tests" for a Java class with a CamelCase test (JsonReaderTest)', JSON.stringify(jr));

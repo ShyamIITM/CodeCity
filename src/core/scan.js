@@ -49,7 +49,7 @@ export function mask(s) {
     .replace(/^(\s*(export\s+)?[A-Za-z0-9_]*(KEY|SECRET|TOKEN|PASS|PASSWORD|PWD)[A-Za-z0-9_]*\s*[=:]\s*)([^\s'"`]{6,})\s*$/i, (m, pre, _e, _k, v) => (v.includes('://') || v.includes('•') ? m : pre + hide(v)));
 }
 const lineAt = (text, idx) => { let n = 1; for (let i = 0; i < idx && i < text.length; i++) if (text.charCodeAt(i) === 10) n++; return n; };
-const PLACEHOLDER = /^(x+|\*+|\.+|changeme|change_me|password|passw(or)?d|secret|example|your[_-]?\w*|<[^>]*>|\$\{[^}]*\}|\{\{[^}]*\}\}|%\(?\w+\)?s?|test\w*|dummy\w*|placeholder|null|none|undefined|redacted|todo|fake\w*|sample\w*|xxx\w*|abc123|123456|password123)$/i;
+const PLACEHOLDER = /^(x+|\*+|\.+|changeme|change_me|password|passw(or)?d|secret|example|your[_-]?\w*|<[^>]*>|\$\{[^}]*\}|\{\{[^}]*\}\}|%\(?\w+\)?s?|test\w*|dummy\w*|placeholder|null|none|undefined|redacted|todo|fake\w*|sample\w*|xxx\w*|abc123|123456|password123|foo|bar|baz|qux|pass|pwd)$/i;
 
 // ------------------------------------------------------------------ rule catalogue
 // kind: 'line' (regex per line), 'text' (regex on whole file), 'file' (path/content check)
@@ -152,6 +152,11 @@ export const RULES = [
   // found on OWASP NodeGoat: /([0-9]+)+\#/ validates a bank routing number and hangs on long input
   { id: 'redos-nested-quantifier', sev: 'medium', langs: ['js', 'py'], kind: 'line', cwe: 1333,
     re: /\/[^/\n]*\((?:[^()/\n]|\\.)*[+*]\)(?:[+*]|\{\d+,\d*\})[^/\n]*\/[dgimsuy]*|\bre\.(?:compile|match|search|fullmatch|sub|split|findall)\(\s*r?["'][^"'\n]*\([^()"'\n]*[+*]\)(?:[+*]|\{\d+,\d*\})/,
+    // (\.\d+)+ is safe: each repeat must start with the literal ".", so there is only one way to split the input
+    // (alternatives with "|" are never exempt: (\s*a|\s*)+ is the classic hang)
+    test: (m) => { const g = m[0].match(/\(((?:[^()\\]|\\.)*[+*])\)(?:[+*]|\{)/); if (!g) return true;
+      const body = g[1].replace(/^\?(?::|<?[=!]|<\w+>)/, '');
+      return /(^|[^\\])\|/.test(body) || !/^(\\[^dDwWsSbB]|[^\\[.(])[^+*?{]/.test(body); },
     title: 'Regular expression that can hang (ReDoS)',
     why: 'A repeated group that itself repeats, like ([0-9]+)+, makes the regex engine try exponentially many ways to match a long non-matching input, freezing the server for one request.',
     fix: 'Remove the outer repeat (([0-9]+)+ becomes [0-9]+), or limit the input length before matching.' },

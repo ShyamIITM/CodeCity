@@ -26,6 +26,13 @@ has('deploy/key.txt', `-----BEGIN RSA PRIVATE KEY-----\nMIIE...`, 'secret-privat
 has('backend/db.js', `mongoose.connect("mongodb+srv://admin:S3cretPass@cluster0.abc.mongodb.net/medi")`, 'secret-db-url');
 not('backend/db.js', `mongoose.connect(process.env.MONGO_URI)`, 'secret-db-url');
 not('backend/db.js', `// e.g. mongodb://user:password@localhost/db`, 'secret-db-url');
+not('lib/pipeline.js', `// connects to mysql://foo:bar@localhost with a throwaway key`, 'secret-db-url');
+has('app/x.js', `const re = /^([0-9]+)+$/;`, 'redos-nested-quantifier');
+has('app/x.js', `const re = /^(a+)+$/;`, 'redos-nested-quantifier');
+not('app/x.js', `if (/^\\d+(\\.\\d+)+$/.test(v)) ok();`, 'redos-nested-quantifier');
+not('app/x.js', `const re = /^\\w+(-\\w+)*$/;`, 'redos-nested-quantifier');
+has('app/x.js', `src = src.replace( /^(?:\\s*\\/\\/[^\\r\\n]*|\\s*)+/, '' );`, 'redos-nested-quantifier');
+not('app/x.js', `const P = /^((?:;[^,;=]+=[^,;]+)*)(;base64)?,/i;`, 'redos-nested-quantifier');
 has('server/auth.js', `const JWT_SECRET = "mySuperSecret123";`, 'secret-hardcoded-password', 1);
 not('server/auth.js', `const JWT_SECRET = process.env.JWT_SECRET || "changeme";`, 'secret-hardcoded-password');
 not('server/auth.js', `const password = "";`, 'secret-hardcoded-password');
