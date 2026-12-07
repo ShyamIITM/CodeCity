@@ -71,7 +71,7 @@ Every number below is measured on projects the model never saw during training (
 | | CodeCity | “Most-edited files” baseline |
 |---|---|---|
 | Ranking accuracy (ROC AUC), 79 projects | **0.86** | 0.79 |
-| Projects where it beats the baseline | **75 of 79** | |
+| Projects where it beats the baseline | **74 of 79** | |
 | Hits in its top 10 | **45%** | 36% |
 | Against confirmed bugs only (GitHub “bug” labels), 24 projects | **0.89** | 0.83 |
 | With only 100 commits of history (no token) | **0.85** | 0.74 |
